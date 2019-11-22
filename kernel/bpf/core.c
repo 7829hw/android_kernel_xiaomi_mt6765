@@ -1749,20 +1749,19 @@ bool bpf_prog_array_compatible(struct bpf_array *array,
 	if (fp->kprobe_override)
 		return false;
 
-	if (!array->owner_prog_type) {
+	if (!array->aux->type) {
 		/* There's no owner yet where we could check for
 		 * compatibility.
 		 */
-		array->owner_prog_type = fp->type;
-		array->owner_jited = fp->jited;
-		array->owner_attach_type = fp->expected_attach_type;
-
+		array->aux->type  = fp->type;
+		array->aux->jited = fp->jited;
+		array->aux->expected_attach_type = fp->expected_attach_type;
 		return true;
 	}
 
-	return array->owner_prog_type == fp->type &&
-	       array->owner_jited == fp->jited &&
-	       array->owner_attach_type == fp->expected_attach_type;
+	return array->aux->type  == fp->type &&
+	       array->aux->jited == fp->jited &&
+	       array->aux->expected_attach_type == fp->expected_attach_type;
 }
 
 static int bpf_check_tail_call(const struct bpf_prog *fp)
