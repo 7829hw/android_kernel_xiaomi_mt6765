@@ -158,10 +158,8 @@ static int bpf_output(struct net *net, struct sock *sk, struct sk_buff *skb)
 	return dst->lwtstate->orig_output(net, sk, skb);
 }
 
-static int xmit_check_headroom(struct sk_buff *skb)
+static int xmit_check_headroom(struct sk_buff *skb, int hroom)
 {
-	int hroom = LL_RESERVED_SPACE(skb_dst(skb)->dev);
-
 	if (skb_headroom(skb) < hroom) {
 		int nhead = hroom - skb_headroom(skb);
 
@@ -275,6 +273,7 @@ static int bpf_xmit(struct sk_buff *skb)
 
 	bpf = bpf_lwt_lwtunnel(dst->lwtstate);
 	if (bpf->xmit.prog) {
+		int hroom = LL_RESERVED_SPACE(dst->dev);
 		__be16 proto = skb->protocol;
 		int ret;
 
@@ -295,7 +294,7 @@ static int bpf_xmit(struct sk_buff *skb)
 			 * HH_DATA_MOD aligned chunks, so match the reservation
 			 * made before LWT xmit.
 			 */
-			ret = xmit_check_headroom(skb);
+			ret = xmit_check_headroom(skb, hroom);
 			if (unlikely(ret))
 				return ret;
 
