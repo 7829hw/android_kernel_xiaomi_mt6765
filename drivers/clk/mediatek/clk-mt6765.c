@@ -1397,6 +1397,44 @@ static int clk_mt6765_probe(struct platform_device *pdev)
 	return r;
 }
 
+/*
+ * The 4.9 kernel registers apmixedsys with CLK_OF_DECLARE, so the PLL
+ * control setup below runs from time_init(), before the secondary CPUs
+ * are brought up.  Here the apmixed driver probes at postcore time, after
+ * smp_init(), and the CPUs are started with whatever PLL control state the
+ * bootloader left.  On Redmi 6 with its stock (Android P) bootloader,
+ * CPU4-7 then fail to come online.  Apply the same setup from an early
+ * initcall, which runs before smp_init(), and log the bootloader state.
+ */
+static int __init clk_mt6765_early_pll_ctrl(void)
+{
+	struct device_node *np;
+	void __iomem *base;
+
+	np = of_find_compatible_node(NULL, NULL, "mediatek,mt6765-apmixedsys");
+	if (!np)
+		return 0;
+	base = of_iomap(np, 0);
+	of_node_put(np);
+	if (!base)
+		return 0;
+
+	pr_notice("apmixed: boot AP_PLL_CON3=0x%08x PLLON_CON0=0x%08x PLLON_CON1=0x%08x\n",
+		  readl(base + 0x0c), readl(base + 0x44), readl(base + 0x48));
+
+	/* MPLL, CCIPLL, MAINPLL set HW mode, TDCLKSQ, CLKSQ1 */
+	writel(readl(base + 0x0c) & 0xFFFFFFE1, base + 0x0c);
+	writel(readl(base + 0x44) & 0x01041041, base + 0x44);
+	writel(readl(base + 0x48) & 0x01041041, base + 0x48);
+
+	pr_notice("apmixed: early AP_PLL_CON3=0x%08x PLLON_CON0=0x%08x PLLON_CON1=0x%08x\n",
+		  readl(base + 0x0c), readl(base + 0x44), readl(base + 0x48));
+
+	iounmap(base);
+	return 0;
+}
+early_initcall(clk_mt6765_early_pll_ctrl);
+
 static struct platform_driver clk_mt6765_drv = {
 	.probe = clk_mt6765_probe,
 	.driver = {
