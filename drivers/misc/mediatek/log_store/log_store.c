@@ -563,6 +563,17 @@ static int __init log_store_early_init(void)
 	else
 		pr_info("log_store: get fail\n");
 
+	/*
+	 * Older bootloaders (e.g. Android P LK) do not pass the area in
+	 * /chosen; it is then at the fixed SRAM address of the platform.
+	 */
+	if (!sram_ls.addr) {
+		sram_ls.addr = CONFIG_MTK_DRAM_LOG_STORE_ADDR;
+		sram_ls.size = CONFIG_MTK_DRAM_LOG_STORE_SIZE;
+		pr_info("log_store: no area from the bootloader, using 0x%x\n",
+			sram_ls.addr);
+	}
+
 	sram_header = ioremap_wc(sram_ls.addr,
 		CONFIG_MTK_DRAM_LOG_STORE_SIZE);
 	dram_curlog_header = &(sram_header->dram_curlog_header);
