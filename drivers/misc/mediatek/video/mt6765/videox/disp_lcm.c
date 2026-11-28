@@ -1171,6 +1171,7 @@ struct disp_lcm_handle *disp_lcm_probe(char *plcm_name,
 
 	plcm->drv->get_params(plcm->params);
 	plcm->lcm_if_id = plcm->params->lcm_if;
+	lcm_vbias_level = plcm->params->vbias_level;
 
 	/* below code is for lcm driver forward compatible */
 	if (plcm->params->type == LCM_TYPE_DSI
@@ -1279,6 +1280,7 @@ struct disp_lcm_handle *disp_ext_lcm_probe(char *plcm_name,
 
 	plcm->drv->get_params(plcm->params);
 	plcm->lcm_if_id = plcm->params->lcm_if;
+	lcm_vbias_level = plcm->params->vbias_level;
 
 	/* below code is for lcm driver forward compatible */
 	if (plcm->params->type == LCM_TYPE_DSI
