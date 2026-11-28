@@ -26,6 +26,24 @@
 	/delete-node/ tee_sanity;
 };
 
+/*
+ * The stock Android P SSPM firmware shares its SRAM with the kernel at the
+ * addresses from before ALPS05688770, as the 4.9 kernel does: MCDI at
+ * 0x10fc00, SSPM QoS at 0x110780 and the CPU DVFS CSRAM at 0x110800.
+ */
+&mcdi {
+	reg = <0 0x0010fc00 0 0x800>;
+};
+
+&dvfsrc_qos {
+	reg = <0 0x00110780 0 0x80>;
+};
+
+&dvfsp {
+	reg = <0 0x00110800 0 0x1400>,
+	      <0 0x00110800 0 0x1400>;
+};
+
 &reserved_memory {
 	soter-shared-mem {
 		compatible = "microtrust,shared_mem";
