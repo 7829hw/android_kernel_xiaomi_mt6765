@@ -89,7 +89,7 @@ static int ocp8132_pinctrl_init(struct platform_device *pdev)
 	ocp8132_pinctrl = devm_pinctrl_get(&pdev->dev);
 	if (IS_ERR(ocp8132_pinctrl)) {
 		pr_info("Failed to get flashlight pinctrl.\n");
-		ret = PTR_ERR(ocp8132_pinctrl);
+		return PTR_ERR(ocp8132_pinctrl);
 	}
 
 	/*  Flashlight pin initialization */
