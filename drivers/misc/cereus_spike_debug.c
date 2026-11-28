@@ -20,6 +20,11 @@
  *                                         a non-zero status (user space log stand-in),
  *                                         and the bionic "abort message" of every
  *                                         process that gets SIGABRT
+ *   cereus_spike_debug.oops_continue=1    do not panic on an oops in a kernel thread,
+ *                                         so the boot goes on to adb and the rescue
+ *                                         timer (overrides CONFIG_PANIC_ON_OOPS; it is
+ *                                         applied while the command line is parsed,
+ *                                         before any initcall)
  *
  * All are off by default.  The log record starts with a 512-byte header:
  * "SPKLOG01", then little-endian u32 sequence number and u32 text length.
@@ -73,6 +78,24 @@ MODULE_PARM_DESC(rescue_after, "reboot to recovery this many seconds after boot 
 static unsigned int log_to_expdb;
 module_param(log_to_expdb, uint, 0644);
 MODULE_PARM_DESC(log_to_expdb, "write the kernel log to expdb every N seconds (0: off)");
+
+static int oops_continue_set(const char *val, const struct kernel_param *kp)
+{
+	bool on;
+	int ret = kstrtobool(val, &on);
+
+	if (ret)
+		return ret;
+	if (on)
+		panic_on_oops = 0;
+	return 0;
+}
+
+static const struct kernel_param_ops oops_continue_ops = {
+	.set = oops_continue_set,
+};
+module_param_cb(oops_continue, &oops_continue_ops, NULL, 0200);
+MODULE_PARM_DESC(oops_continue, "do not panic on oops (sets panic_on_oops to 0)");
 
 #define SPKLOG_OFFSET	SZ_16M
 #define SPKLOG_SIZE	SZ_1M
