@@ -20,6 +20,11 @@
  *                                         a non-zero status (user space log stand-in),
  *                                         and the bionic "abort message" of every
  *                                         process that gets SIGABRT
+ *   cereus_spike_debug.arm_recovery=1     as soon as this initcall runs, write the
+ *                                         "boot-recovery" BCB and set the recovery
+ *                                         reboot mode, so that any later reset of this
+ *                                         boot (panic, watchdog, restart) ends in
+ *                                         recovery with the pstore console kept
  *   cereus_spike_debug.oops_continue=1    do not panic on an oops in a kernel thread,
  *                                         so the boot goes on to adb and the rescue
  *                                         timer (overrides CONFIG_PANIC_ON_OOPS; it is
@@ -238,13 +243,12 @@ out:
 	bdput(bdev);
 }
 
-static void spike_restart_recovery(const char *why)
+static void spike_set_reboot_mode_recovery(void)
 {
 	struct device_node *np;
 	struct regmap *map = NULL;
 	u32 offset, mask, mode;
 
-	pr_emerg("%s: restarting to recovery\n", why);
 	np = of_find_compatible_node(NULL, NULL, "syscon-reboot-mode");
 	if (np && np->parent &&
 	    !of_property_read_u32(np, "offset", &offset) &&
@@ -256,10 +260,20 @@ static void spike_restart_recovery(const char *why)
 		pr_emerg("no reboot-mode register, plain restart\n");
 	else
 		regmap_update_bits(map, offset, mask, mode);
+}
+
+static void spike_restart_recovery(const char *why)
+{
+	pr_emerg("%s: restarting to recovery\n", why);
+	spike_set_reboot_mode_recovery();
 	spike_write_bcb_recovery();
 	spklog_flush_now();
 	machine_restart("recovery");
 }
+
+static bool arm_recovery;
+module_param(arm_recovery, bool, 0444);
+MODULE_PARM_DESC(arm_recovery, "make any later reset of this boot end in recovery");
 
 static bool trace_exec;
 module_param(trace_exec, bool, 0444);
@@ -389,6 +403,10 @@ static DECLARE_DELAYED_WORK(spike_rescue_work, spike_rescue_fn);
 static int __init cereus_spike_debug_init(void)
 {
 	register_reboot_notifier(&spike_reboot_nb);
+	if (arm_recovery) {
+		spike_set_reboot_mode_recovery();
+		spike_write_bcb_recovery();
+	}
 	if (panic_after)
 		schedule_delayed_work(&spike_panic_work, panic_after * HZ);
 	if (rescue_after)
@@ -404,9 +422,9 @@ static int __init cereus_spike_debug_init(void)
 		if (spklog_buf)
 			queue_delayed_work(system_unbound_wq, &spklog_work, 0);
 	}
-	pr_info("reboot_panic=%d panic_after=%u redirect_reboot=%d rescue_after=%u log_to_expdb=%u trace_exec=%d\n",
+	pr_info("reboot_panic=%d panic_after=%u redirect_reboot=%d rescue_after=%u log_to_expdb=%u trace_exec=%d arm_recovery=%d panic_on_oops=%d\n",
 		reboot_panic, panic_after, redirect_reboot, rescue_after,
-		log_to_expdb, trace_exec);
+		log_to_expdb, trace_exec, arm_recovery, panic_on_oops);
 	return 0;
 }
 late_initcall(cereus_spike_debug_init);
