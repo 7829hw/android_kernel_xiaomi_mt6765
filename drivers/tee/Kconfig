@@ -14,9 +14,12 @@ menu "TEE drivers"
 
 source "drivers/tee/optee/Kconfig"
 source "drivers/tee/gud/Kconfig"
-source "drivers/tee/teei/Kconfig"
 source "drivers/tee/tkcore/Kconfig"
 
 endmenu
 
 endif
+
+# The P-generation Microtrust driver brings its own tee_* core and must
+# not be built together with the generic TEE subsystem.
+source "drivers/tee/teei/Kconfig"

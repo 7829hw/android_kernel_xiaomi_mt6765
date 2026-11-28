@@ -12,6 +12,7 @@
 
 config MICROTRUST_TEE_SUPPORT
 	bool "Enable Microtrust TEEI Support"
+	depends on !TEE
 	select DMA_SHARED_BUFFER
 	select GENERIC_ALLOCATOR
 	select MTK_TEE_SANITY
