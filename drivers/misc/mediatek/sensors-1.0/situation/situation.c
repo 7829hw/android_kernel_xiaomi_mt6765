@@ -554,6 +554,7 @@ static ssize_t situparams_store(struct device *dev, struct device_attribute *att
 }
 #endif
 
+#ifdef CONFIG_MOTO_ALGO_PARAMS
 //moto prox cal
 static ssize_t situproxcal_store(struct device *dev, struct device_attribute *attr,
 			       const char *buf, size_t count) {
@@ -566,6 +567,7 @@ static ssize_t situproxcal_store(struct device *dev, struct device_attribute *at
 
 	return count;
 }
+#endif
 
 static int situation_real_driver_init(void)
 {
@@ -663,8 +665,10 @@ DEVICE_ATTR_RO(situdevnum);
 #ifdef CONFIG_MOTO_ALGO_PARAMS
 DEVICE_ATTR_WO(situparams);
 #endif
+#ifdef CONFIG_MOTO_ALGO_PARAMS
 //moto add for prox sensor cal
 DEVICE_ATTR_WO(situproxcal);
+#endif
 
 static struct attribute *situation_attributes[] = {
 	&dev_attr_situactive.attr,
@@ -674,8 +678,10 @@ static struct attribute *situation_attributes[] = {
 #ifdef CONFIG_MOTO_ALGO_PARAMS
 	&dev_attr_situparams.attr,
 #endif
+#ifdef CONFIG_MOTO_ALGO_PARAMS
 //moto add for prox sensor cal
 	&dev_attr_situproxcal.attr,
+#endif
 	NULL
 };
 
