@@ -542,6 +542,13 @@ source "drivers/misc/echo/Kconfig"
 source "drivers/misc/cxl/Kconfig"
 source "drivers/misc/ocxl/Kconfig"
 source "drivers/misc/cardreader/Kconfig"
+config CEREUS_SPIKE_DEBUG
+	bool "Redmi 6 (cereus) spike bring-up debug aids"
+	help
+	  Adds two parameters, off by default, that turn a reboot request
+	  or a missing boot into a panic, so that the bootloader keeps the
+	  console log in the expdb partition. Only for bring-up kernels.
+
 source "drivers/misc/mediatek/Kconfig"
 source "drivers/misc/abov_mmi_overlay_7ch/Kconfig"
 source "drivers/misc/utag/Kconfig"
