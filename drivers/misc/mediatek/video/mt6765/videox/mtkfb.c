@@ -447,9 +447,19 @@ void mtkfb_lcm_notify_tp_fb_blank_unblank(void)
 EXPORT_SYMBOL(mtkfb_lcm_notify_tp_fb_blank_unblank);
 #endif
 
+/* set by mtkfb_probe() when LK reported a panel this kernel has no driver for */
+static bool mtkfb_lcm_missing;
+
 int mtkfb_set_backlight_level(int level, int div)
 {
 	MTKFB_FUNC();
+	/*
+	 * The LED class "lcd-backlight" (led_mode 4, CUST_LCM) calls this
+	 * directly, without fb0. With no LCM driver primary_display_init()
+	 * never ran, so there is no display context to program.
+	 */
+	if (mtkfb_lcm_missing)
+		return 0;
 	DISPDBG("mtkfb_set_backlight_level:%d Start\n",
 		level);
 	primary_display_setbacklight(level);
@@ -2558,6 +2568,7 @@ static int mtkfb_probe(struct platform_device *pdev)
 	if (!disp_lcm_is_supported(mtkfb_lcm_name)) {
 		DISPERR("no LCM driver for \"%s\" from LK, mtkfb not probed\n",
 			mtkfb_lcm_name);
+		mtkfb_lcm_missing = true;
 		return -ENODEV;
 	}
 
