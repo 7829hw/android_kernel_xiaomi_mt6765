@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Xiaomi Redmi 6 (cereus) base device tree.
+ *
+ * This is the DTB appended to the kernel image. The stock LK of the
+ * Android P firmware takes the last FDT of the image as the base and
+ * applies the board overlay from the odmdtbo partition on top of it, so
+ * the base has to keep __symbols__ and stay below 512 KiB.
+ *
+ * It is the MT6765 SoC tree without the Motorola board overrides and the
+ * Trusty/GenieZone nodes, plus what the stock TEE and the bring-up need.
+ */
+
+#define CEREUS_BASE_DT
+#include "mediatek/mt6765.dts"
+
+/ {
+	model = "Xiaomi Redmi 6";
+
+	/*
+	 * The stock firmware runs Microtrust Soter behind the teeid SPD;
+	 * there is no Trustonic or Trusty secure OS.
+	 */
+	/delete-node/ mobicore;
+	/delete-node/ tee_sanity;
+};
+
+&reserved_memory {
+	soter-shared-mem {
+		compatible = "microtrust,shared_mem";
+		no-map;
+		size = <0 0x600000>;
+		alignment = <0 0x200000>;
+		alloc-ranges = <0 0x40000000 0 0x50000000>;
+	};
+
+	/*
+	 * Console-only ramoops in the console zone of the 4.9 kernel that
+	 * the recovery runs ([dump 0x4f000][console 0x40000]... from
+	 * 0x47c90000), so the log of a failed boot can be read back from
+	 * the recovery as /sys/fs/pstore/console-ramoops-0.
+	 */
+	ramoops_mem: ramoops@47cdf000 {
+		compatible = "ramoops";
+		reg = <0 0x47cdf000 0 0x40000>;
+		record-size = <0>;
+		console-size = <0x40000>;
+		pmsg-size = <0>;
+	};
+};

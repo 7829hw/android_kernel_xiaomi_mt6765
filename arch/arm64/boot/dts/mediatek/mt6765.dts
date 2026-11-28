@@ -3817,6 +3817,8 @@ firmware_class.path=/vendor/firmware";
 #ifdef CONFIG_CHARGER_RT9471
 #include "mediatek/rt9471.dtsi"
 #endif
+#ifndef CEREUS_BASE_DT
 #include "mediatek/trusty.dtsi"
 /* Motorola base dts override */
 #include "mediatek/mt6765-moto-base.dtsi"
+#endif
