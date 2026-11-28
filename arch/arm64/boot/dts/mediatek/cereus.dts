@@ -48,3 +48,29 @@
 		pmsg-size = <0>;
 	};
 };
+
+/*
+ * BC1.2 charger type detection is done by the MT6357 (mtk_charger_type),
+ * not by the MT6370 charger, as in the cereus 4.9 kernel. USB gadget
+ * connection, the charger manager and the gauge take the charger type
+ * from it, like on the Motorola mt6765 boards.
+ */
+&mtk_charger_type {
+	bc12_active = <1>;
+};
+
+&mt6370_chg {
+	bc12_sel = <1>;
+};
+
+&usb {
+	charger = <&mtk_charger_type>;
+};
+
+&charger {
+	charger = <&mtk_charger_type>;
+};
+
+&mtk_gauge {
+	charger = <&mtk_charger_type>;
+};
