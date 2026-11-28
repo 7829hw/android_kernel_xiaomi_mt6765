@@ -65,6 +65,15 @@ u32 get_pmic_boot_phase(void)
 }
 #endif
 
+/*
+ * The SRAM and DRAM headers are only set up when the bootloader passed a
+ * valid log_store area; everything that touches expdb depends on them.
+ */
+static bool log_store_ready(void)
+{
+	return sram_header && sram_dram_buff;
+}
+
 /* set the flag whether store log to emmc in next boot phase in pl */
 void store_log_to_emmc_enable(bool value)
 {
@@ -94,6 +103,9 @@ void set_boot_phase(u32 step)
 	mm_segment_t fs;
 	int file_size = 0;
 	struct log_emmc_header pEmmc;
+
+	if (!log_store_ready())
+		return;
 
 #if 0
 def CONFIG_MTK_PMIC_COMMON
@@ -171,6 +183,9 @@ void log_store_to_emmc(void)
 	int file_size, size = 0;
 	struct emmc_log kernel_log_config;
 
+	if (!log_store_ready())
+		return;
+
 	fs = get_fs();
 	set_fs(get_ds());
 
@@ -231,6 +246,9 @@ int set_emmc_config(int type, int value)
 	struct log_emmc_header pEmmc;
 	int file_size;
 
+	if (!log_store_ready())
+		return -ENODEV;
+
 	if (type >= EMMC_STORE_FLAG_TYPE_NR || type < 0) {
 		pr_notice("invalid config type: %d.\n", type);
 		return -1;
@@ -279,6 +297,9 @@ int read_emmc_config(struct log_emmc_header *log_header)
 	int fd;
 	mm_segment_t fs;
 	int file_size;
+
+	if (!log_store_ready())
+		return -ENODEV;
 
 	fs = get_fs();
 	set_fs(get_ds());
