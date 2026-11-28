@@ -1020,6 +1020,32 @@ void load_lcm_resources_from_DT(struct LCM_DRIVER *lcm_drv)
 }
 #endif
 
+/*
+ * Tell whether disp_lcm_probe() would find a driver for the panel name
+ * LK passed in atag,videolfb, using the same matching rules.
+ */
+bool disp_lcm_is_supported(const char *plcm_name)
+{
+	int i;
+
+#if defined(MTK_LCM_DEVICE_TREE_SUPPORT)
+	return true;
+#else
+	if (_lcm_count() == 0)
+		return false;
+
+	if (plcm_name == NULL)
+		return _lcm_count() == 1;
+
+	for (i = 0; i < _lcm_count(); i++) {
+		if (!strcmp(lcm_driver_list[i]->name, plcm_name))
+			return true;
+	}
+
+	return false;
+#endif
+}
+
 struct disp_lcm_handle *disp_lcm_probe(char *plcm_name,
 	enum LCM_INTERFACE_ID lcm_id, int is_lcm_inited)
 {

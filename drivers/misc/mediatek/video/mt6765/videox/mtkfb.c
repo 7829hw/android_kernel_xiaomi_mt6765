@@ -2549,6 +2549,18 @@ static int mtkfb_probe(struct platform_device *pdev)
 #endif
 	_parse_tag_videolfb();
 
+	/*
+	 * Without a driver for the panel LK found, primary_display_init()
+	 * stops before it creates the display path and leaves a 0x0
+	 * framebuffer behind, which later blank/backlight/ioctl calls would
+	 * use. Leave the LK framebuffer alone and do not register fb0.
+	 */
+	if (!disp_lcm_is_supported(mtkfb_lcm_name)) {
+		DISPERR("no LCM driver for \"%s\" from LK, mtkfb not probed\n",
+			mtkfb_lcm_name);
+		return -ENODEV;
+	}
+
 	init_state = 0;
 
 	/* pdev = to_platform_device(dev); */
