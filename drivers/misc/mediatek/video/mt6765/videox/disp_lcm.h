@@ -30,6 +30,7 @@ extern struct LCM_DRIVER *lcm_driver_list[];
 extern unsigned int lcm_count;
 
 
+bool disp_lcm_is_supported(const char *plcm_name);
 struct disp_lcm_handle *disp_lcm_probe(char *plcm_name,
 	enum LCM_INTERFACE_ID lcm_id, int is_lcm_inited);
 struct disp_lcm_handle *disp_ext_lcm_probe(char *plcm_name,
