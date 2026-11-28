@@ -889,10 +889,6 @@ static int mt6357_charger_type_probe(struct platform_device *pdev)
 	struct device_node *np = dev->of_node;
 	int ret = 0;
 
-#ifndef CONFIG_TCPC_MT6370 //Introduce External PD & Type-C logic
-	static bool is_deferred;
-#endif //Introduce External PD & Type-C logic
-
 	pr_notice("%s: starts\n", __func__);
 
 	chan_vbus = devm_iio_channel_get(
@@ -1008,27 +1004,15 @@ static int mt6357_charger_type_probe(struct platform_device *pdev)
 
 #ifndef CONFIG_TCPC_MT6370 //Introduce External PD & Type-C logic
 	info->tcpc = tcpc_dev_get_by_name("type_c_port0");
-	pr_info("%s: tcpc device check if is ready, defer\n", __func__);
 	if (info->tcpc == NULL) {
-		if (is_deferred == false) {
-			pr_info("%s: tcpc device not ready, defer\n", __func__);
-			is_deferred = true;
-
-			schedule_work(&info->chr_work);
-
-			ret = devm_request_threaded_irq(&pdev->dev,
-				platform_get_irq_byname(pdev, "chrdet"), NULL,
-				chrdet_int_handler, IRQF_TRIGGER_HIGH, "chrdet", info);
-			if (ret < 0) {
-				pr_notice("%s request chrdet irq fail\n", __func__);
-				return ret;
-			}
-			goto out;
-		} else {
-			pr_info("%s: failed to get tcpc device\n", __func__);
-			ret = -EINVAL;
-		}
-		return ret;
+		/*
+		 * Without a Type-C port controller (e.g. a micro-USB
+		 * board) the charger is detected through chrdet and BC1.2
+		 * alone, which are set up above. Do not fail the probe
+		 * here: chr_work is already queued and uses info.
+		 */
+		pr_info("%s: no tcpc device, BC1.2 detection only\n", __func__);
+		goto out;
 	}
 
 	info->pd_nb.notifier_call = mt6357_tcp_notifier_call;
