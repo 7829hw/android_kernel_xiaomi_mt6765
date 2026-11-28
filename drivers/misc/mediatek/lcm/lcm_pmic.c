@@ -6,6 +6,11 @@
 #include <linux/regulator/consumer.h>
 #include <linux/string.h>
 #include <linux/kernel.h>
+#include "lcm_drv.h"
+
+unsigned int lcm_vbias_level;
+
+#define DISPLAY_BIAS_DEFAULT_UV	5400000
 
 #if defined(CONFIG_RT5081_PMU_DSV) || defined(CONFIG_MT6370_PMU_DSV)
 static struct regulator *disp_bias_pos;
@@ -65,18 +70,20 @@ EXPORT_SYMBOL(disp_late_bias_enable);
 
 int display_bias_enable(void)
 {
+	unsigned int level;
 	int ret = 0;
 	int retval = 0;
 
 	display_bias_regulator_init();
 
 	/* set voltage with min & max*/
-	ret = regulator_set_voltage(disp_bias_pos, 5400000, 5400000);
+	level = lcm_vbias_level ? lcm_vbias_level : DISPLAY_BIAS_DEFAULT_UV;
+	ret = regulator_set_voltage(disp_bias_pos, level, level);
 	if (ret < 0)
 		pr_info("set voltage disp_bias_pos fail, ret = %d\n", ret);
 	retval |= ret;
 
-	ret = regulator_set_voltage(disp_bias_neg, 5400000, 5400000);
+	ret = regulator_set_voltage(disp_bias_neg, level, level);
 	if (ret < 0)
 		pr_info("set voltage disp_bias_neg fail, ret = %d\n", ret);
 	retval |= ret;

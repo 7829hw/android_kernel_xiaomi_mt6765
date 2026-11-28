@@ -828,7 +828,13 @@ struct LCM_PARAMS {
 
 	unsigned int hbm_en_time;
 	unsigned int hbm_dis_time;
+
+	/* DSV output for the panel in uV, 0 for the default */
+	unsigned int vbias_level;
 };
+
+/* DSV level of the panel in use, set from LCM_PARAMS.vbias_level */
+extern unsigned int lcm_vbias_level;
 
 
 #ifndef MAX
