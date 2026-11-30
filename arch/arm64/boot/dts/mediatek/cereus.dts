@@ -160,10 +160,3 @@
 	fp,vdd-always-on;
 };
 
-/*
- * Run the SPM vcore DVFS firmware with vcore fixed: the eMMC is only
- * tuned for the default vcore.
- */
-&dvfsrc {
-	dvfsrc_flag = <1>;
-};
