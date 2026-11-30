@@ -22,4 +22,15 @@ config MTK_IMGSENSOR_MOT_HAL_ABI
 	  Say N when the vendor camera HAL is not Motorola's. Sensor drivers
 	  that fill the Motorola calibration fields then cannot be built.
 
+config MTK_IMGSENSOR_POWER_TRACE
+	bool "Log the sensor power sequences"
+	depends on MTK_IMGSENSOR
+	help
+	  Log every step of the sensor power-on and power-off sequences
+	  (pin, state and delay) at KERN_INFO. The sensor search at camera
+	  HAL start runs these sequences for every candidate sensor, so
+	  this is meant for board bring-up.
+
+	  If unsure, say N.
+
 source "drivers/misc/mediatek/imgsensor/src/Kconfig"

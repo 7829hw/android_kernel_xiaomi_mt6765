@@ -83,6 +83,51 @@ enum IMGSENSOR_RETURN imgsensor_hw_init(struct IMGSENSOR_HW *phw)
 	return IMGSENSOR_RETURN_SUCCESS;
 }
 
+static const char *imgsensor_hw_pin_name(enum IMGSENSOR_HW_PIN pin)
+{
+	switch (pin) {
+	case IMGSENSOR_HW_PIN_PDN:
+		return "PDN";
+	case IMGSENSOR_HW_PIN_RST:
+		return "RST";
+	case IMGSENSOR_HW_PIN_AVDD:
+		return "AVDD";
+	case IMGSENSOR_HW_PIN_DVDD:
+		return "DVDD";
+	case IMGSENSOR_HW_PIN_DOVDD:
+		return "DOVDD";
+	case IMGSENSOR_HW_PIN_AFVDD:
+		return "AFVDD";
+	case IMGSENSOR_HW_PIN_MCLK:
+		return "MCLK";
+	default:
+		return "?";
+	}
+}
+
+/*
+ * Log one step of a power sequence (CONFIG_MTK_IMGSENSOR_POWER_TRACE).
+ * The delay of a step follows it at power on and precedes it at power off.
+ */
+static void imgsensor_hw_trace(enum IMGSENSOR_SENSOR_IDX sensor_idx,
+			       const char *seq_name, bool on,
+			       enum IMGSENSOR_HW_PIN pin,
+			       enum IMGSENSOR_HW_PIN_STATE state,
+			       u32 delay_ms)
+{
+	if (!IS_ENABLED(CONFIG_MTK_IMGSENSOR_POWER_TRACE))
+		return;
+
+	if (on)
+		pr_info("imgsensor_hw: cam%d %s: on %s(%d) state %d, then wait %u ms\n",
+			sensor_idx, seq_name, imgsensor_hw_pin_name(pin), pin,
+			state, delay_ms);
+	else
+		pr_info("imgsensor_hw: cam%d %s: off after %u ms wait, %s(%d) state %d\n",
+			sensor_idx, seq_name, delay_ms,
+			imgsensor_hw_pin_name(pin), pin, state);
+}
+
 static enum IMGSENSOR_RETURN imgsensor_hw_power_sequence(
 	struct IMGSENSOR_HW             *phw,
 	enum   IMGSENSOR_SENSOR_IDX      sensor_idx,
@@ -129,6 +174,11 @@ static enum IMGSENSOR_RETURN imgsensor_hw_power_sequence(
 		 * psensor_pwr->id[ppwr_info->pin]);
 		 */
 
+			imgsensor_hw_trace(sensor_idx, ppwr_seq->name, true,
+					   ppwr_info->pin,
+					   ppwr_info->pin_state_on,
+					   ppwr_info->pin_on_delay);
+
 			if (pdev->set != NULL)
 				pdev->set(
 				    pdev->pinstance,
@@ -152,6 +202,11 @@ static enum IMGSENSOR_RETURN imgsensor_hw_power_sequence(
 				pdev =
 				    phw->pdev[psensor_pwr->id[ppwr_info->pin]];
 				mdelay(ppwr_info->pin_on_delay);
+
+				imgsensor_hw_trace(sensor_idx, ppwr_seq->name,
+						   false, ppwr_info->pin,
+						   ppwr_info->pin_state_off,
+						   ppwr_info->pin_on_delay);
 
 				if (pdev->set != NULL)
 					pdev->set(
