@@ -7,4 +7,19 @@ config MTK_IMGSENSOR
 	  CUSTOM_KERNEL_MAIN_BACKUP_IMGSENSOR, CUSTOM_KERNEL_SUB_IMGSENSOR,
 	  and CUSTOM_KERNEL_SUB_BACKUP_IMGSENSOR
 
+config MTK_IMGSENSOR_MOT_HAL_ABI
+	bool "Motorola camera HAL extensions of the sensor ABI"
+	depends on MTK_IMGSENSOR
+	default y
+	help
+	  The Motorola camera HAL expects ACDK_SENSOR_INFO_STRUCT to carry an
+	  eFuse ID and the Motorola module calibration data after
+	  SensorModuleID, and SET_PD_BLOCK_INFO_T to have crop entries for
+	  20 scenarios. Other MediaTek camera HALs use the plain 296 byte
+	  sensor info and 10 crop entries, and the larger structures make
+	  the kernel copy past their buffers.
+
+	  Say N when the vendor camera HAL is not Motorola's. Sensor drivers
+	  that fill the Motorola calibration fields then cannot be built.
+
 source "drivers/misc/mediatek/imgsensor/src/Kconfig"

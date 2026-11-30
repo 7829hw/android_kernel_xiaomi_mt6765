@@ -741,10 +741,12 @@ struct ACDK_SENSOR_INFO_STRUCT {
 	MUINT16 SensorVerFOV;
 	MUINT16 SensorOrientation;
 	MUINT32 SensorModuleID;
-        MUINT8 efuseID[64];
+#ifdef CONFIG_MTK_IMGSENSOR_MOT_HAL_ABI
+	MUINT8 efuseID[64];
 	mot_calibration_status_t calibration_status;
 	mot_calibration_mnf_t mnf_calibration;
 	mot_calibration_3aInfo_t calibration_3aInfo;
+#endif
 };
 
 #define ACDK_SENSOR_INFO2_STRUCT struct ACDK_SENSOR_INFO_STRUCT
@@ -1083,7 +1085,11 @@ struct SET_PD_BLOCK_INFO_T {
 	MUINT32 i4BlockNumY;
 	/* 1: 1st line is long exposure, 0: 1st line is short exposure*/
 	MUINT32 i4LeFirst;
+#ifdef CONFIG_MTK_IMGSENSOR_MOT_HAL_ABI
 	MUINT32 i4Crop[20][2]; /* [scenario][crop] -> (xcrop, ycrop) */
+#else
+	MUINT32 i4Crop[10][2]; /* [scenario][crop] -> (xcrop, ycrop) */
+#endif
 };
 
 enum IMGSENSOR_HDR_SUPPORT_TYPE_ENUM {
