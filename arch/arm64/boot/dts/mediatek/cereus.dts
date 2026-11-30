@@ -75,6 +75,8 @@
 	charger = <&mtk_charger_type>;
 };
 
+#include "mediatek/bat_setting/cereus_battery_prop.dtsi"
+
 /*
  * Charging limits of the cereus 4.9 kernel (3000 mAh, 4.4 V cell, 10 W
  * charger, no Pump Express): 4.4 V, 1.1 A from a charger, 4.1 V between
