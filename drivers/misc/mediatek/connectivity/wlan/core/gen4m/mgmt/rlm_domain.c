@@ -1273,15 +1273,15 @@ u_int8_t rlmIsValidChnl(struct ADAPTER *prAdapter, uint8_t ucNumOfChannel,
 #if (CFG_SUPPORT_WIFI_6G == 1)
 	if (eBand == BAND_6G) {
 		channelList = prWiphy->bands[KAL_BAND_6GHZ];
-		chSize = channelList->n_channels;
+		chSize = channelList ? channelList->n_channels : 0;
 	} else
 #endif
 	if (eBand == BAND_5G) {
 		channelList = prWiphy->bands[KAL_BAND_5GHZ];
-		chSize = channelList->n_channels;
+		chSize = channelList ? channelList->n_channels : 0;
 	} else if (eBand == BAND_2G4) {
 		channelList = prWiphy->bands[KAL_BAND_2GHZ];
-		chSize = channelList->n_channels;
+		chSize = channelList ? channelList->n_channels : 0;
 	} else
 		return FALSE;
 
