@@ -137,6 +137,11 @@
 	camaf_m1_pmic-supply = <&mt_pmic_vldo28_ldo_reg>;
 };
 
+/* the eMMC is tuned at every vcore level (emmc_autok) */
+&msdc0 {
+	vcore-supply = <&mt_pmic_vcore_buck_reg>;
+};
+
 /*
  * Goodix fingerprint sensor on spi1, interrupt on GPIO10, reset on
  * GPIO173. The odmdtbo overlay of the stock firmware adds spi1/goodix@0
