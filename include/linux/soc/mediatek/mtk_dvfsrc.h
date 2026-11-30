@@ -21,6 +21,9 @@
 
 #define MTK_SIP_SPM_DVFSRC_INIT 0
 
+/* provided by the MSDC driver, called by DVFSRC before vcore DVFS starts */
+int emmc_autok(void);
+
 #if IS_ENABLED(CONFIG_MTK_DVFSRC)
 void mtk_dvfsrc_send_request(const struct device *dev, u32 cmd, u64 data);
 int mtk_dvfsrc_query_info(const struct device *dev, u32 cmd, int *data);

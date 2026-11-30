@@ -1027,13 +1027,30 @@ static void mtk_dvfsrc_legacy_replay(struct mtk_dvfsrc *dvfsrc)
 }
 
 /*
+ * The MSDC driver tunes the eMMC at the vcore it is brought up at. Before
+ * vcore DVFS starts, it gets the chance to tune it again at every vcore
+ * level (with forced opps, MTK_PM_QOS_VCORE_DVFS_FORCE_OPP) and to request
+ * a vcore floor if its setting does not hold at all of them. A negative
+ * return keeps vcore at its highest level.
+ */
+__weak int emmc_autok(void)
+{
+	return 0;
+}
+
+/*
  * Bring up vcore DVFS in the order the SPM firmware expects: vcore table and
  * SPM vcore DVFS firmware first, then the DVFSRC registers, which enable
  * DVFSRC. force_req_lock keeps a forced level from interleaving with the
  * register table.
+ *
+ * Until the eMMC has been tuned for every vcore level, a vcore request keeps
+ * vcore at its highest level, which is the one the eMMC was tuned at.
  */
 static void mtk_dvfsrc_legacy_start(struct mtk_dvfsrc *dvfsrc)
 {
+	static struct mtk_pm_qos_request autok_hold;
+	bool qos = HAS_CAP(dvfsrc->dvd->caps, DVFSRC_CAP_MTKQOS);
 	unsigned long flags;
 	int ret;
 
@@ -1043,6 +1060,9 @@ static void mtk_dvfsrc_legacy_start(struct mtk_dvfsrc *dvfsrc)
 			ret);
 		return;
 	}
+
+	if (qos && !dvfsrc->legacy_dvfs_off)
+		mtk_pm_qos_add_request(&autok_hold, MTK_PM_QOS_VCORE_OPP, 0);
 
 	spin_lock_irqsave(&force_req_lock, flags);
 	dvfsrc_init_settings(dvfsrc);
@@ -1057,6 +1077,20 @@ static void mtk_dvfsrc_legacy_start(struct mtk_dvfsrc *dvfsrc)
 		dvfsrc->dvd->legacy_post_init(dvfsrc);
 
 	dev_info(dvfsrc->dev, "legacy SPM vcore DVFS init done\n");
+
+	if (!qos || dvfsrc->legacy_dvfs_off)
+		return;
+
+	ret = emmc_autok();
+	if (ret) {
+		dev_err(dvfsrc->dev,
+			"eMMC not tuned for vcore DVFS (%d), vcore stays at its highest level\n",
+			ret);
+		return;
+	}
+
+	mtk_pm_qos_remove_request(&autok_hold);
+	dev_info(dvfsrc->dev, "eMMC tuned for vcore DVFS\n");
 }
 
 static void mtk_dvfsrc_legacy_register(struct mtk_dvfsrc *dvfsrc)
