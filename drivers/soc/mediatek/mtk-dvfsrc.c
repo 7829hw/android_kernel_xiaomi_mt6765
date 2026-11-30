@@ -92,6 +92,7 @@ struct dvfsrc_qos_data {
 	struct notifier_block pm_qos_ddr_notify;
 	struct notifier_block pm_qos_vcore_notify;
 	struct notifier_block pm_qos_scp_notify;
+	struct notifier_block pm_qos_force_opp_notify;
 };
 
 struct dvfsrc_soc_data {
@@ -751,6 +752,24 @@ static int dvfsrc_pm_qos_scp_notify(struct notifier_block *b,
 	return NOTIFY_OK;
 }
 
+/*
+ * l counts opps from the highest one down; the default value of the class
+ * (MTK_PM_QOS_VCORE_DVFS_FORCE_OPP_DEFAULT_VALUE) is beyond the last opp
+ * and releases the forced opp.
+ */
+static int dvfsrc_pm_qos_force_opp_notify(struct notifier_block *b,
+	unsigned long l, void *v)
+{
+	struct dvfsrc_qos_data *qos;
+
+	qos = container_of(b, struct dvfsrc_qos_data, pm_qos_force_opp_notify);
+
+	mtk_dvfsrc_send_request(qos->dev,
+		MTK_DVFSRC_CMD_FORCE_OPP_REQUEST, l);
+
+	return NOTIFY_OK;
+}
+
 static void dvfsrc_qos_init(struct mtk_dvfsrc *dvfsrc)
 {
 	u32 opp = dvfsrc->dvd->num_opp;
@@ -779,6 +798,8 @@ static void dvfsrc_qos_init(struct mtk_dvfsrc *dvfsrc)
 		&qos->pm_qos_vcore_notify);
 	mtk_pm_qos_add_notifier(MTK_PM_QOS_SCP_VCORE_REQUEST,
 		&qos->pm_qos_scp_notify);
+	mtk_pm_qos_add_notifier(MTK_PM_QOS_VCORE_DVFS_FORCE_OPP,
+		&qos->pm_qos_force_opp_notify);
 }
 
 static struct dvfsrc_qos_data qos_data_dvfsrc = {
@@ -789,6 +810,7 @@ static struct dvfsrc_qos_data qos_data_dvfsrc = {
 	.pm_qos_ddr_notify.notifier_call = dvfsrc_pm_qos_ddr_notify,
 	.pm_qos_vcore_notify.notifier_call = dvfsrc_pm_qos_vcore_notify,
 	.pm_qos_scp_notify.notifier_call = dvfsrc_pm_qos_scp_notify,
+	.pm_qos_force_opp_notify.notifier_call = dvfsrc_pm_qos_force_opp_notify,
 };
 
 void mtk_dvfsrc_send_request(const struct device *dev, u32 cmd, u64 data)
