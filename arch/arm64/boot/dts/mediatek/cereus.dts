@@ -79,8 +79,9 @@
 
 /*
  * Charging limits of the cereus 4.9 kernel (3000 mAh, 4.4 V cell, 10 W
- * charger, no Pump Express): 4.4 V, 1.1 A from a charger, 4.1 V between
- * 45 and 55 C, no charging below 0 C or above 55 C.
+ * charger, no Pump Express): 4.4 V, 1.1 A from a charger (0.5 A below
+ * 5 C, 0.8 A below 15 C), 4.1 V between 45 and 55 C, no charging below
+ * 0 C or above 55 C.
  *
  * The Motorola charger algorithm takes its targets from mmi,mmi-temp-zones
  * (<upper temp C, step mV, max mA, taper mA> per zone; zone 0 only
@@ -104,7 +105,8 @@
 
 	mmi,iterm-ma = <150>;
 	mmi,mmi-temp-zones = <0 0 0 0>,
-			     <15 0 550 550>,
+			     <5 0 500 500>,
+			     <15 0 800 800>,
 			     <45 0 1100 1100>,
 			     <55 4100 1100 0>;
 };
