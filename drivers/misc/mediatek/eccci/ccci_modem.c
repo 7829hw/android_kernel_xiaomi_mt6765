@@ -1341,6 +1341,18 @@ int ccci_md_set_boot_data(unsigned char md_id, unsigned int data[], int len)
 		return 0;
 	}
 
+	/*
+	 * Older ccci_mdinit only fills the log mode, SBP code and dump flag,
+	 * after choosing the RAT with CCCI_IOC_RELOAD_MD_TYPE. Keep that
+	 * choice instead of falling back to the full image capability.
+	 */
+	if (!wm_idx && !rat_str[0] && get_soc_md_rt_rat_idx(md_id)) {
+		CCCI_NORMAL_LOG(md_id, TAG,
+			"No RAT in boot data, keep WM IDX %u\n",
+			get_soc_md_rt_rat_idx(md_id));
+		return 0;
+	}
+
 	ret = set_soc_md_rt_rat_str(md_id, rat_str);
 	if (ret < 0) {
 		CCCI_ERROR_LOG(md_id, TAG,
