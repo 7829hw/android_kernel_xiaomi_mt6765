@@ -215,6 +215,250 @@ static struct stCAM_CAL_CMD_INFO_STRUCT *EEPROM_get_cmd_info_ex
 	}
 }
 
+/*********************************************************************
+ * Module data cache
+ *
+ * Some sensor drivers read their module EEPROM while the sensor search
+ * powers the sensor, verify it and register it here. CAM_CALIOC_G_READ
+ * then returns the cached bytes as they are in the EEPROM, so that the
+ * camera HAL can read the calibration data while the sensor is off.
+ *********************************************************************/
+static DEFINE_MUTEX(g_eepromDataLock);
+/*
+ * Serialises EEPROM I2C access of the sensor search with that of the
+ * CAM_CAL_DRV ioctl: both rewrite the client address of the bus and use
+ * the read functions of the cam_cal list. Taken before g_eepromDataLock.
+ */
+static DEFINE_MUTEX(g_eepromI2cLock);
+static struct stCAM_CAL_DATAINFO_STRUCT
+	*g_eepromData[IMGSENSOR_SENSOR_IDX_MAX_NUM];
+static bool g_eepromDumped[IMGSENSOR_SENSOR_IDX_MAX_NUM];
+
+static int EEPROM_data_index(u32 deviceID)
+{
+	unsigned int idx = IMGSENSOR_SENSOR_IDX_MAP(deviceID);
+
+	if (idx >= IMGSENSOR_SENSOR_IDX_MAX_NUM)
+		return -1;
+	return idx;
+}
+
+/*
+ * Log the first full read of each camera per boot. The module data holds
+ * the module serial number and per-unit calibration, so it is only dumped
+ * with CONFIG_MTK_CAM_CAL_DATA_DUMP, a bring-up option.
+ */
+static void EEPROM_dump_once(struct stCAM_CAL_DATAINFO_STRUCT *pData,
+			     int idx, unsigned int i2cAddr)
+{
+	char prefix[24];
+
+	if (g_eepromDumped[idx])
+		return;
+	g_eepromDumped[idx] = true;
+
+	pr_info("sensor 0x%x dev %u: read %u bytes from i2c 0x%02x\n",
+		pData->sensorID, pData->deviceID, pData->dataLength, i2cAddr);
+	if (!IS_ENABLED(CONFIG_MTK_CAM_CAL_DATA_DUMP))
+		return;
+	snprintf(prefix, sizeof(prefix), "CAM_CAL[%x] ", pData->sensorID);
+	print_hex_dump(KERN_INFO, prefix, DUMP_PREFIX_OFFSET, 16, 1,
+		       pData->dataBuffer, pData->dataLength, false);
+}
+
+int imgSensorCheckEepromData(struct stCAM_CAL_DATAINFO_STRUCT *pData,
+			     struct stCAM_CAL_CHECKSUM_STRUCT *cData)
+{
+	const u8 *buf;
+	u32 addr, sum;
+	int i;
+
+	if (pData == NULL || pData->dataBuffer == NULL || cData == NULL)
+		return -EINVAL;
+	buf = pData->dataBuffer;
+
+	for (i = 0; i < MAX_ITEM && cData[i].item < MAX_ITEM; i++) {
+		if (cData[i].endAddress < cData[i].startAddress ||
+		    cData[i].endAddress >= pData->dataLength ||
+		    cData[i].flagAddress >= pData->dataLength ||
+		    cData[i].checksumAddress >= pData->dataLength) {
+			pr_err("sensor 0x%x: block %d is outside the data\n",
+			       pData->sensorID, cData[i].item);
+			return -EINVAL;
+		}
+
+		if (cData[i].flagAddress != cData[i].startAddress &&
+		    buf[cData[i].flagAddress] != cData[i].validFlag) {
+			pr_err("sensor 0x%x: block %d flag 0x%02x at 0x%x, expected 0x%02x\n",
+			       pData->sensorID, cData[i].item,
+			       buf[cData[i].flagAddress],
+			       cData[i].flagAddress, cData[i].validFlag);
+			return -ENODEV;
+		}
+
+		sum = 0;
+		for (addr = cData[i].startAddress;
+		     addr <= cData[i].endAddress; addr++)
+			sum += buf[addr];
+		if ((sum % 0xff) + 1 != buf[cData[i].checksumAddress]) {
+			pr_err("sensor 0x%x: block %d checksum 0x%02x at 0x%x, computed 0x%02x\n",
+			       pData->sensorID, cData[i].item,
+			       buf[cData[i].checksumAddress],
+			       cData[i].checksumAddress, (sum % 0xff) + 1);
+			return -ENODEV;
+		}
+	}
+
+	pr_info("sensor 0x%x dev %u: %d blocks verified\n",
+		pData->sensorID, pData->deviceID, i);
+	return 0;
+}
+
+/*
+ * Read dataLength bytes of module data from address 0 of the EEPROM that
+ * the cam_cal list gives for pData->sensorID, then check the vendor id
+ * and the checksum table. The sensor must be powered. Returns the number
+ * of bytes read when the data is valid.
+ */
+int imgSensorReadEepromData(struct stCAM_CAL_DATAINFO_STRUCT *pData,
+			    struct stCAM_CAL_CHECKSUM_STRUCT *checkData)
+{
+	struct stCAM_CAL_CMD_INFO_STRUCT *pcmdInf;
+	u8 vendor = 0;
+	int idx, ret;
+
+	if (pData == NULL || checkData == NULL || pData->dataLength == 0)
+		return -EINVAL;
+
+	idx = EEPROM_data_index(pData->deviceID);
+	if (idx < 0)
+		return -EINVAL;
+
+	mutex_lock(&g_eepromDataLock);
+	ret = g_eepromData[idx] == pData;
+	mutex_unlock(&g_eepromDataLock);
+	if (ret)
+		return pData->dataLength;	/* already read and in use */
+
+	pcmdInf = EEPROM_get_cmd_info_ex(pData->sensorID, pData->deviceID);
+	if (pcmdInf == NULL || pcmdInf->readCMDFunc == NULL) {
+		pr_err("sensor 0x%x dev %u: no cam_cal entry\n",
+		       pData->sensorID, pData->deviceID);
+		return -ENODEV;
+	}
+
+	if (pData->dataBuffer == NULL) {
+		pData->dataBuffer = kmalloc(pData->dataLength, GFP_KERNEL);
+		if (pData->dataBuffer == NULL)
+			return -ENOMEM;
+	}
+
+	mutex_lock(&g_eepromI2cLock);
+	/* the ioctl must set the client address again for its next access */
+	g_lastDevID = 0;
+	ret = EEPROM_set_i2c_bus(pData->deviceID, pcmdInf);
+	if (ret != 0) {
+		mutex_unlock(&g_eepromI2cLock);
+		return -ENODEV;
+	}
+
+	ret = pcmdInf->readCMDFunc(pcmdInf->client, pData->vendorByte[0],
+				   &vendor, 1);
+	if (ret != 1) {
+		mutex_unlock(&g_eepromI2cLock);
+		pr_err("sensor 0x%x dev %u: no answer from EEPROM at i2c 0x%02x\n",
+		       pData->sensorID, pData->deviceID, pcmdInf->i2cAddr);
+		return -EIO;
+	}
+
+	ret = pcmdInf->readCMDFunc(pcmdInf->client, 0, pData->dataBuffer,
+				   pData->dataLength);
+	mutex_unlock(&g_eepromI2cLock);
+	if (ret != pData->dataLength) {
+		pr_err("sensor 0x%x dev %u: read %d of %u bytes\n",
+		       pData->sensorID, pData->deviceID, ret,
+		       pData->dataLength);
+		return -EIO;
+	}
+
+	EEPROM_dump_once(pData, idx, pcmdInf->i2cAddr);
+
+	if (vendor != pData->sensorVendorid >> 24) {
+		pr_err("sensor 0x%x dev %u: vendor id 0x%02x, expected 0x%02x\n",
+		       pData->sensorID, pData->deviceID, vendor,
+		       pData->sensorVendorid >> 24);
+		return -ENODEV;
+	}
+
+	ret = imgSensorCheckEepromData(pData, checkData);
+	if (ret)
+		return ret;
+
+	return pData->dataLength;
+}
+
+/* Serve CAM_CALIOC_G_READ for deviceID/sensorID from pData from now on */
+int imgSensorSetEepromData(struct stCAM_CAL_DATAINFO_STRUCT *pData)
+{
+	int idx, ret = 0;
+
+	if (pData == NULL || pData->dataBuffer == NULL)
+		return -EINVAL;
+
+	idx = EEPROM_data_index(pData->deviceID);
+	if (idx < 0)
+		return -EINVAL;
+
+	mutex_lock(&g_eepromDataLock);
+	if (g_eepromData[idx] != NULL && g_eepromData[idx] != pData)
+		ret = -EBUSY;
+	else
+		g_eepromData[idx] = pData;
+	mutex_unlock(&g_eepromDataLock);
+
+	if (ret)
+		pr_err("dev %u: module data of sensor 0x%x already set\n",
+		       pData->deviceID, g_eepromData[idx]->sensorID);
+	else
+		pr_info("sensor 0x%x dev %u: serving %u bytes of module data\n",
+			pData->sensorID, pData->deviceID, pData->dataLength);
+	return ret;
+}
+
+/*
+ * Returns true when the request is for module data registered with
+ * imgSensorSetEepromData(); *ret is then the result of the read.
+ */
+static bool EEPROM_cache_read(const struct stCAM_CAL_INFO_STRUCT *req,
+			      u8 *buf, int *ret)
+{
+	struct stCAM_CAL_DATAINFO_STRUCT *pData;
+	int idx = EEPROM_data_index(req->deviceID);
+
+	if (idx < 0)
+		return false;
+
+	mutex_lock(&g_eepromDataLock);
+	pData = g_eepromData[idx];
+	if (pData == NULL || pData->sensorID != req->sensorID) {
+		mutex_unlock(&g_eepromDataLock);
+		return false;
+	}
+
+	if (req->u4Offset > pData->dataLength ||
+	    req->u4Length > pData->dataLength - req->u4Offset) {
+		pr_err("sensor 0x%x dev %u: read of %u bytes at 0x%x is past the %u bytes of module data\n",
+		       req->sensorID, req->deviceID, req->u4Length,
+		       req->u4Offset, pData->dataLength);
+		*ret = -EINVAL;
+	} else {
+		memcpy(buf, pData->dataBuffer + req->u4Offset, req->u4Length);
+		*ret = req->u4Length;
+	}
+	mutex_unlock(&g_eepromDataLock);
+	return true;
+}
+
 /**************************************************
  * EEPROM_HW_i2c_probe
  **************************************************/
@@ -556,11 +800,11 @@ int s5k4h7_af_inf;
 int s5k4h7_af_lsb;
 #define NEW_UNLOCK_IOCTL
 #ifndef NEW_UNLOCK_IOCTL
-static int EEPROM_drv_ioctl(struct inode *a_pstInode,
+static int EEPROM_drv_ioctl_locked(struct inode *a_pstInode,
 			    struct file *a_pstFile,
 			    unsigned int a_u4Command, unsigned long a_u4Param)
 #else
-static long EEPROM_drv_ioctl(struct file *file,
+static long EEPROM_drv_ioctl_locked(struct file *file,
 	unsigned int a_u4Command, unsigned long a_u4Param)
 #endif
 {
@@ -685,6 +929,9 @@ static long EEPROM_drv_ioctl(struct file *file,
 	case CAM_CALIOC_G_READ:
 		pr_debug("CAM_CALIOC_G_READ start! offset=%d, length=%d\n",
 			ptempbuf->u4Offset, ptempbuf->u4Length);
+
+		if (EEPROM_cache_read(ptempbuf, pu1Params, &i4RetValue))
+			break;
 
 #ifdef CAM_CALGETDLT_DEBUG
 		do_gettimeofday(&ktv1);
@@ -866,6 +1113,17 @@ static long EEPROM_drv_ioctl(struct file *file,
 	kfree(pBuff);
 	kfree(pu1Params);
 	return i4RetValue;
+}
+
+static long EEPROM_drv_ioctl(struct file *file,
+	unsigned int a_u4Command, unsigned long a_u4Param)
+{
+	long ret;
+
+	mutex_lock(&g_eepromI2cLock);
+	ret = EEPROM_drv_ioctl_locked(file, a_u4Command, a_u4Param);
+	mutex_unlock(&g_eepromI2cLock);
+	return ret;
 }
 
 static int EEPROM_drv_open(struct inode *a_pstInode, struct file *a_pstFile)

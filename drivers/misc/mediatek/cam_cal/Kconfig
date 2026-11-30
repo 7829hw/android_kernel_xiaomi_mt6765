@@ -7,3 +7,16 @@ config MTK_CAM_CAL
 	  enable CONFIG_MTK_CAM_CAL on ProjectConfig. The kernel space for
 	  EEPROM will be build. It may be like as "/dev/CAM_CAL_DRV".
 	  Use space code will control the driver by open and ioctrl this one.
+config MTK_CAM_CAL_DATA_DUMP
+	bool "Log the module data read by camera sensor drivers"
+	depends on MTK_CAM_CAL
+	default n
+	help
+	  Log a hex dump of the module EEPROM data that a sensor driver
+	  reads for the cam_cal cache, once per camera and boot. This is
+	  a bring-up aid for comparing the module layout with what the
+	  camera HAL expects. The data contains the module serial number
+	  and per-unit calibration, which then ends up in the kernel log
+	  and in bug reports, so leave this off in normal builds.
+
+	  If unsure, say N.
