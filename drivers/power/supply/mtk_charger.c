@@ -2888,12 +2888,12 @@ int psy_charger_set_property(struct power_supply *psy,
 
 	chr_err("%s: prop:%d %d\n", __func__, psp, val->intval);
 
-	if (info->mmi.factory_mode) {
-                chr_err("%s factory mode, return\n", __func__);
-		return 0;
-        }//TODO
-
 	info = (struct mtk_charger *)power_supply_get_drvdata(psy);
+
+	if (info->mmi.factory_mode) {
+		chr_err("%s factory mode, return\n", __func__);
+		return 0;
+	}
 
 	if (info->psy1 != NULL &&
 		info->psy1 == psy)
