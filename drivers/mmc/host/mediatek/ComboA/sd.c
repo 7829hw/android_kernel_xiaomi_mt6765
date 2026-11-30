@@ -4087,9 +4087,14 @@ int msdc_execute_tuning(struct mmc_host *mmc, u32 opcode)
 
 	if (host->hw->host_function == MSDC_SD)
 		ret = sd_execute_dvfs_autok(host, opcode);
-	else if (host->hw->host_function == MSDC_EMMC)
+	else if (host->hw->host_function == MSDC_EMMC) {
 		ret = emmc_execute_dvfs_autok(host, opcode);
-	else if (host->hw->host_function == MSDC_SDIO)
+#ifdef EMMC_DVFS_AUTOK_REAPPLY
+		/* not on a re-tune: that one asks for the current vcore */
+		if (!ret && !mmc->doing_retune && opcode != MMC_SEND_STATUS)
+			emmc_dvfs_autok_reapply(host);
+#endif
+	} else if (host->hw->host_function == MSDC_SDIO)
 		sdio_execute_dvfs_autok(host);
 
 	msdc_pmic_force_vcore_pwm(false);
