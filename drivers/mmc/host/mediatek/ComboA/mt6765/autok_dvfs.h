@@ -56,5 +56,7 @@ extern int sd_runtime_autok_merge(struct msdc_host *host);
 #ifdef EMMC_RUNTIME_AUTOK_MERGE
 extern int emmc_runtime_autok_merge(u32 opcode);
 #endif
+#define EMMC_DVFS_AUTOK_REAPPLY
+extern void emmc_dvfs_autok_reapply(struct msdc_host *host);
 #endif /* _AUTOK_DVFS_H_ */
 

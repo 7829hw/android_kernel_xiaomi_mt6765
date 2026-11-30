@@ -16,6 +16,10 @@
 #include <mmc/core/core.h>
 #include <mmc/core/mmc_ops.h>
 #include <mmc/core/card.h>
+#include <linux/regulator/consumer.h>
+#include <linux/soc/mediatek/mtk-pm-qos.h>
+#include <linux/soc/mediatek/mtk_dvfsrc.h>
+#include <mt-plat/dvfsrc-exp.h>
 
 static char const * const sdio_autok_res_path[] = {
 	"/data/sdio_autok_0", "/data/sdio_autok_1",
@@ -842,15 +846,6 @@ void sdio_execute_dvfs_autok(struct msdc_host *host)
 #endif
 }
 
-#if defined(VCOREFS_READY)
-static int autok_opp[AUTOK_VCORE_NUM] = {
-	VCORE_DVFS_OPP_1, /* 0.8V */
-	VCORE_DVFS_OPP_8, /* 0.7V */
-	VCORE_DVFS_OPP_13, /* 0.675V or 0.7V */
-	VCORE_DVFS_OPP_15 /* 0.65V */
-};
-#endif
-
 #ifdef SD_RUNTIME_AUTOK_MERGE
 int sd_runtime_autok_merge(struct msdc_host *host)
 {
@@ -962,103 +957,236 @@ int emmc_runtime_autok_merge(u32 opcode)
 }
 #endif
 
+#if !defined(FPGA_PLATFORM) && IS_ENABLED(CONFIG_MTK_DVFSRC)
 /*
- * Vcore dvfs module MUST ensure having executed
- * the function before mmcblk0 inited + 3s,
- * otherwise will fail because of entering runtime
- * supsend.
+ * The MSDC timing moves with vcore, and HS200/HS400 are tuned at the vcore
+ * the eMMC is brought up at. Before vcore DVFS starts, DVFSRC calls
+ * emmc_autok() to tune the eMMC again at each vcore level, with the DVFSRC
+ * opp forced, and to pick one setting whose windows are wide enough at all
+ * of them, as the 4.9 kernel did. If there is none, the setting is merged
+ * over the highest levels that still give one and vcore is kept at or
+ * above the lowest of them.
+ *
+ * Forced opp per level, highest vcore first: 0.8 V, 0.7 V, 0.7 V or
+ * 0.675 V (modem voltage bin) and 0.65 V. The opps count from the highest
+ * one down, as MTK_PM_QOS_VCORE_DVFS_FORCE_OPP takes them.
  */
+static const int emmc_autok_opp[AUTOK_VCORE_NUM] = { 1, 8, 13, 15 };
+
+/* one PMIC vcore step */
+#define EMMC_AUTOK_VCORE_TOL_UV	6250
+
+static struct mtk_pm_qos_request emmc_autok_force_req;
+static struct mtk_pm_qos_request emmc_vcore_floor_req;
+
+/* timing the levels were merged for, 0 before emmc_autok() has run */
+static unsigned char emmc_merged_timing;
+
+/*
+ * Merge the windows of autok_res[AUTOK_VCORE_LEVEL0..3] into
+ * autok_res[AUTOK_VCORE_MERGE]. True if every merged window keeps
+ * AUTOK_MERGE_MIN_WIN taps.
+ */
+static bool emmc_autok_merge(struct msdc_host *host, unsigned char timing)
+{
+	unsigned int mode;
+	int i, win;
+
+	if (timing == MMC_TIMING_MMC_HS400)
+		mode = MERGE_HS400;
+	else
+		mode = MERGE_HS200_SDR104;
+
+	if (autok_vcore_merge_sel(host, mode))
+		return false;
+
+	for (i = CMD_MAX_WIN; i <= H_CLK_TX_MAX_WIN; i++) {
+		win = host->autok_res[AUTOK_VCORE_MERGE][i];
+		/* 0xFF: not part of this merge */
+		if (win == 0xFF)
+			continue;
+		pr_info("[AUTOK]merge_value = %d\n", win);
+		if (win < AUTOK_MERGE_MIN_WIN)
+			return false;
+	}
+
+	return true;
+}
+
 int emmc_autok(void)
 {
-#if !defined(FPGA_PLATFORM) && defined(VCOREFS_READY)
 	struct msdc_host *host = mtk_msdc_host[0];
-	void __iomem *base;
-	int merge_result, merge_mode, merge_window;
-	int i, vcore_step1 = -1, vcore_step2 = 0;
-	/*
-	 * Static variable required by vcore dvfs module, otherwise deadlock
-	 * happens.
-	 */
-	static struct pm_qos_request autok_force;
+	struct regulator *vcore;
+	struct mmc_host *mmc;
+	int uv[AUTOK_VCORE_NUM];
+	int tuned = 0, top, i, k;
+	unsigned char timing;
 
 	if (!host || !host->mmc) {
 		pr_notice("eMMC device not ready\n");
-		return -1;
+		return -ENODEV;
 	}
+	mmc = host->mmc;
 
-	if (!(host->mmc->caps2 & MMC_CAP2_HS400_1_8V)
-	 && !(host->mmc->caps2 & MMC_CAP2_HS200_1_8V_SDR))
+	if (!(mmc->caps2 & (MMC_CAP2_HS400_1_8V | MMC_CAP2_HS200_1_8V_SDR)))
 		return 0;
 
 	/* Wait completion of AUTOK triggered by eMMC initialization */
 	if (!wait_for_completion_timeout(&host->autok_done, 10 * HZ)) {
 		pr_notice("eMMC 1st autok not done\n");
-		return -1;
+		return -ETIMEDOUT;
+	}
+
+	/*
+	 * A level only counts if vcore really went there; without the supply
+	 * nothing below the highest level does.
+	 */
+	vcore = devm_regulator_get_optional(mmc_dev(mmc), "vcore");
+	if (IS_ERR(vcore)) {
+		pr_notice("msdc%d: no vcore supply (%ld)\n", host->id,
+			PTR_ERR(vcore));
+		vcore = NULL;
+	}
+
+	mmc_claim_host(mmc);
+
+	timing = mmc->ios.timing;
+	if (timing != MMC_TIMING_MMC_HS400 && timing != MMC_TIMING_MMC_HS200) {
+		pr_notice("msdc%d: eMMC timing %d is not tuned\n", host->id,
+			timing);
+		mmc_release_host(mmc);
+		return 0;
 	}
 
 	pr_info("emmc autok\n");
-	base = host->base;
-	mmc_claim_host(host->mmc);
-
-	pm_qos_add_request(&autok_force, PM_QOS_VCORE_DVFS_FORCE_OPP,
-			PM_QOS_VCORE_DVFS_FORCE_OPP_DEFAULT_VALUE);
+	mtk_pm_qos_add_request(&emmc_autok_force_req,
+		MTK_PM_QOS_VCORE_DVFS_FORCE_OPP,
+		MTK_PM_QOS_VCORE_DVFS_FORCE_OPP_DEFAULT_VALUE);
 
 	for (i = 0; i < AUTOK_VCORE_NUM; i++) {
-		pm_qos_update_request(&autok_force, autok_opp[i]);
-		/* vcore = 0.51875V + 6.25mV * vcore_step2 */
-		vcore_step2 = pmic_get_register_value(PMIC_RG_BUCK_VCORE_VOSEL);
-		pr_notice("msdc fix vcore, PMIC_RG_BUCK_VCORE_VOSEL: %d\n",
-			vcore_step2);
+		mtk_pm_qos_update_request(&emmc_autok_force_req,
+			emmc_autok_opp[i]);
+		uv[i] = vcore ? regulator_get_voltage(vcore) : -ENODEV;
+		pr_info("msdc fix vcore, level %d: %d uV (table %d uV)\n",
+			i, uv[i], mtk_dvfsrc_vcore_uv_table(i));
 
-		if (vcore_step2 == vcore_step1) {
+		if (i > 0 && uv[i] > 0 && uv[i] == uv[i - 1]) {
 			pr_info("skip duplicated vcore autok\n");
-			memcpy(host->autok_res[i], host->autok_res[i-1],
+			memcpy(host->autok_res[i], host->autok_res[i - 1],
 				TUNING_PARA_SCAN_COUNT);
 		} else {
-			emmc_execute_dvfs_autok(host,
-				MMC_SEND_TUNING_BLOCK_HS200);
-			if (host->use_hw_dvfs == 0)
-				memcpy(host->autok_res[i],
-					host->autok_res[AUTOK_VCORE_MERGE],
-					TUNING_PARA_SCAN_COUNT);
+			if (emmc_execute_dvfs_autok(host,
+					MMC_SEND_TUNING_BLOCK_HS200)) {
+				pr_notice("msdc%d: autok failed at vcore level %d\n",
+					host->id, i);
+				break;
+			}
+			memcpy(host->autok_res[i],
+				host->autok_res[AUTOK_VCORE_MERGE],
+				TUNING_PARA_SCAN_COUNT);
 		}
-		vcore_step1 = vcore_step2;
+		tuned = i + 1;
 	}
 
-	if (host->mmc->ios.timing == MMC_TIMING_MMC_HS400)
-		merge_mode = MERGE_HS400;
-	else
-		merge_mode = MERGE_HS200_SDR104;
-
-	merge_result = autok_vcore_merge_sel(host, merge_mode);
-	for (i = CMD_MAX_WIN; i <= H_CLK_TX_MAX_WIN; i++) {
-		merge_window = host->autok_res[AUTOK_VCORE_MERGE][i];
-		if (merge_window < AUTOK_MERGE_MIN_WIN)
-			merge_result = -1;
-		if (merge_window != 0xFF)
-			pr_info("[AUTOK]merge_value = %d\n", merge_window);
+	if (!tuned) {
+		/* the failed autok put the previous setting back */
+		mtk_pm_qos_remove_request(&emmc_autok_force_req);
+		mmc_release_host(mmc);
+		return -EIO;
 	}
 
-	if (merge_result == 0) {
-		autok_tuning_parameter_init(host,
-			host->autok_res[AUTOK_VCORE_MERGE]);
-		pr_info("[AUTOK]No need change para when dvfs\n");
-	} else if (host->use_hw_dvfs == 1) {
-		pr_info("[AUTOK]Need change para when dvfs\n");
-	} else if (host->use_hw_dvfs == 0) {
-		autok_tuning_parameter_init(host,
-			host->autok_res[AUTOK_VCORE_LEVEL0]);
-		pr_info("[AUTOK]Need lock vcore\n");
+	for (top = 0; top + 1 < tuned; top++) {
+		int want = mtk_dvfsrc_vcore_uv_table(top + 1);
+
+		if (uv[top + 1] <= 0 || want <= 0 ||
+		    abs(uv[top + 1] - want) > EMMC_AUTOK_VCORE_TOL_UV)
+			break;
+	}
+
+	/*
+	 * Merge levels 0..k, from all of them down. Levels below k get the
+	 * results of level k, which leaves the merge of 0..k unchanged.
+	 */
+	for (k = top; k >= 0; k--) {
+		for (i = k + 1; i < AUTOK_VCORE_NUM; i++)
+			memcpy(host->autok_res[i], host->autok_res[k],
+				TUNING_PARA_SCAN_COUNT);
+		memcpy(host->autok_res[AUTOK_VCORE_MERGE], host->autok_res[k],
+			TUNING_PARA_SCAN_COUNT);
+		if (emmc_autok_merge(host, timing))
+			break;
+		pr_notice("[AUTOK]vcore level 0-%d merge window too small\n",
+			k);
+	}
+
+	if (k < 0) {
+		/* no margin even at the highest level: keep its setting */
+		k = 0;
+		memcpy(host->autok_res[AUTOK_VCORE_MERGE],
+			host->autok_res[AUTOK_VCORE_LEVEL0],
+			TUNING_PARA_SCAN_COUNT);
+	}
+	autok_tuning_parameter_init(host, host->autok_res[AUTOK_VCORE_MERGE]);
+	emmc_merged_timing = timing;
+
+	if (k < AUTOK_VCORE_NUM - 1) {
+		pr_notice("[AUTOK]Need lock vcore: level %d (%d uV) and above\n",
+			k, mtk_dvfsrc_vcore_uv_table(k));
 		host->lock_vcore = 1;
+		if (!mtk_pm_qos_request_active(&emmc_vcore_floor_req))
+			mtk_pm_qos_add_request(&emmc_vcore_floor_req,
+				MTK_PM_QOS_VCORE_OPP, k);
+	} else {
+		pr_info("[AUTOK]No need change para when dvfs\n");
 	}
 
-	pm_qos_remove_request(&autok_force);
+	/* the floor is in place before the forced opp goes */
+	mtk_pm_qos_remove_request(&emmc_autok_force_req);
 
-	mmc_release_host(host->mmc);
-#endif
+	mmc_release_host(mmc);
 
 	return 0;
 }
+
+/*
+ * Resume restores the saved timing registers, but a card re-initialisation
+ * (a reset after errors) tunes HS400 again at whatever vcore is current.
+ * Go back to the setting merged over the vcore levels, which also holds at
+ * that vcore, so that it keeps holding when vcore moves. Called with
+ * host->lock held from msdc_ops_set_ios().
+ */
+void emmc_dvfs_autok_reapply(struct msdc_host *host)
+{
+	u8 fresh[TUNING_PARA_SCAN_COUNT];
+
+	if (host != mtk_msdc_host[0] || !emmc_merged_timing ||
+	    host->mmc->ios.timing != emmc_merged_timing)
+		return;
+
+	memcpy(fresh, host->autok_res[AUTOK_VCORE_MERGE],
+		TUNING_PARA_SCAN_COUNT);
+
+	if (emmc_autok_merge(host, emmc_merged_timing)) {
+		autok_tuning_parameter_init(host,
+			host->autok_res[AUTOK_VCORE_MERGE]);
+		pr_info("msdc%d: vcore merged autok setting applied\n",
+			host->id);
+	} else {
+		memcpy(host->autok_res[AUTOK_VCORE_MERGE], fresh,
+			TUNING_PARA_SCAN_COUNT);
+		autok_tuning_parameter_init(host, fresh);
+	}
+}
+#else
+int emmc_autok(void)
+{
+	return 0;
+}
+
+void emmc_dvfs_autok_reapply(struct msdc_host *host)
+{
+}
+#endif
 EXPORT_SYMBOL(emmc_autok);
 
 /* FIX ME: Since card can be insert at any time but this is invoked only once
