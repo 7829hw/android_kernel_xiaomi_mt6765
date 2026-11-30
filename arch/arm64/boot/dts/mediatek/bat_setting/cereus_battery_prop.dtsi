@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Redmi 6 (cereus) fuel gauge settings, from the cereus 4.9 kernel:
+ * bat_setting/mt6765_battery_prop_ext.dtsi, the per-battery tables of
+ * mach/mtk_battery_table.h (T0..T4, bat0..bat3) and the Xiaomi changes
+ * in mach/mtk_battery_property.h. The pack is identified by the voltage
+ * of its ID resistor on SoC AUXADC channel 3, as on 4.9.
+ */
+
+&mtk_gauge {
+	io-channels = <&pmic_auxadc AUXADC_BAT_TEMP>,
+			<&pmic_auxadc AUXADC_ISENSE>,
+			<&pmic_auxadc AUXADC_VBIF>,
+			<&pmic_auxadc AUXADC_IMP>,
+			<&pmic_auxadc AUXADC_IMIX_R>,
+			<&auxadc 3>;
+	io-channel-names = "pmic_battery_temp",
+			"pmic_battery_voltage",
+			"pmic_bif_voltage",
+			"pmic_ptim_voltage",
+			"pmic_ptim_r",
+			"batteryID-channel";
+	/* upper bound in mV of battery ID 0, 1 and 2; ID 3 above */
+	mediatek,battery-id-voltage-mv = <770 1000 1300>;
+
+	MULTI_BATTERY = <1>;
+	ACTIVE_TABLE = <5>;
+	TEMPERATURE_T0 = <(50)>;
+	TEMPERATURE_T1 = <(25)>;
+	TEMPERATURE_T2 = <(10)>;
+	TEMPERATURE_T3 = <(0)>;
+	TEMPERATURE_T4 = <(-10)>;
+	g_temperature = <50 25 10 0 (-10)>;
+
+	DIFFERENCE_FULLOCV_ITH = <(200)>;
+	SHUTDOWN_1_TIME = <(2)>;
+	KEEP_100_PERCENT = <(2)>;
+	R_FG_VALUE = <(10)>;
+	EMBEDDED_SEL = <(1)>;
+	PMIC_SHUTDOWN_CURRENT = <(20)>;
+	FG_METER_RESISTANCE = <(75)>;
+	CAR_TUNE_VALUE = <(101)>;
+	PMIC_MIN_VOL = <(33500)>;
+	POWERON_SYSTEM_IBOOT = <(500)>;
+	SHUTDOWN_GAUGE0_VOLTAGE = <(34000)>;
+	Q_MAX_SYS_VOLTAGE_BAT0 = <(3350)>;
+	Q_MAX_SYS_VOLTAGE_BAT1 = <(3350)>;
+	Q_MAX_SYS_VOLTAGE_BAT2 = <(3350)>;
+	Q_MAX_SYS_VOLTAGE_BAT3 = <(3350)>;
+
+	/* Xiaomi changes to the MediaTek defaults */
+	CHARGE_PSEUDO_FULL_LEVEL = <(9000)>;
+	AGING_FACTOR_MIN = <(75)>;
+	DIFFERENCE_FGC_FGV_TH2 = <(400)>;
+	DIFFERENCE_FGC_FGV_TH3 = <(200)>;
+	ZCV_SUSPEND_TIME = <(6)>;
+	SLEEP_CURRENT_AVG = <(100)>;
+	FG_TRACKING_CURRENT = <(15000)>;
+	UI_LOW_LIMIT_EN = <(1)>;
+	UI_LOW_LIMIT_SOC0 = <(400)>;
+	UI_LOW_LIMIT_VTH0 = <(35500)>;
+	UI_LOW_LIMIT_SOC1 = <(400)>;
+	UI_LOW_LIMIT_VTH1 = <(35500)>;
+	UI_LOW_LIMIT_SOC2 = <(300)>;
+	UI_LOW_LIMIT_VTH2 = <(35000)>;
+	UI_LOW_LIMIT_SOC3 = <(300)>;
+	UI_LOW_LIMIT_VTH3 = <(35000)>;
+	UI_LOW_LIMIT_SOC4 = <(200)>;
+	UI_LOW_LIMIT_VTH4 = <(34500)>;
+
+	/* per temperature (rows T0..T4) and battery ID (columns 0..3) */
+	g_Q_MAX = <
+		2946 2712 2490 1965	/* T0 */
+		2796 2851 2468 1984	/* T1 */
+		2718 2432 2310 1946	/* T2 */
+		2300 1991 1858 1873	/* T3 */
+		2300 1960 1843 1851	/* T4 */
+	>;
+	g_Q_MAX_H_CURRENT = <
+		2646 2412 2190 1665	/* T0 */
+		2496 2551 2168 1684	/* T1 */
+		2418 2132 2010 1646	/* T2 */
+		2300 1691 1558 1573	/* T3 */
+		2300 1660 1543 1551	/* T4 */
+	>;
+	g_FG_PSEUDO1 = <
+		5 6 7 8	/* T0 */
+		9 10 11 12	/* T1 */
+		13 14 15 16	/* T2 */
+		17 18 19 20	/* T3 */
+		21 22 23 24	/* T4 */
+	>;
+	g_FG_PSEUDO100 = <
+		100 100 100 100	/* T0 */
+		100 100 100 100	/* T1 */
+		100 100 100 100	/* T2 */
+		100 100 100 100	/* T3 */
+		100 100 100 100	/* T4 */
+	>;
+	g_SHUTDOWN_HL_ZCV = <
+		3400 3410 3420 3430	/* T0 */
+		3450 3460 3470 3480	/* T1 */
+		3500 3510 3520 3530	/* T2 */
+		3550 3460 3470 3480	/* T3 */
+		3600 3610 3620 3630	/* T4 */
+	>;
+	g_PMIC_MIN_VOL = <
+		33260 33160 33160 32800	/* T0 */
+		33600 33160 33160 32800	/* T1 */
+		34660 33160 34000 33300	/* T2 */
+		32070 32000 34000 33000	/* T3 */
+		30870 30670 34300 29000	/* T4 */
+	>;
+	g_PON_SYS_IBOOT = <
+		5000 5000 5000 5000	/* T0 */
+		5000 5000 5000 5000	/* T1 */
+		5000 5000 5000 5000	/* T2 */
+		5000 5000 5000 5000	/* T3 */
+		5000 5000 5000 5000	/* T4 */
+	>;
+	g_QMAX_SYS_VOL = <
+		33200 33822 33822 32700	/* T0 */
+		33750 33822 33822 32812	/* T1 */
+		34000 33446 34000 34000	/* T2 */
+		32350 33000 33900 31716	/* T3 */
+		32800 33000 32600 31716	/* T4 */
+	>;
+
+#include "cereus_battery_table.dtsi"
+};
