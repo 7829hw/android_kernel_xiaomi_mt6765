@@ -128,3 +128,11 @@
 &camera_af_hw_node {
 	camaf_m1_pmic-supply = <&mt_pmic_vldo28_ldo_reg>;
 };
+
+/*
+ * Run the SPM vcore DVFS firmware with vcore fixed: the eMMC is only
+ * tuned for the default vcore.
+ */
+&dvfsrc {
+	dvfsrc_flag = <1>;
+};
