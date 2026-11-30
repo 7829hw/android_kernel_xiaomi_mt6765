@@ -26,6 +26,11 @@ bool mtk_spm_drv_ready(void);
 bool mtk_spm_base_ready(void);
 unsigned int mtk_spm_read_register(int register_index);
 
+/* Legacy vcore DVFS interface, for ATFs without MTK_SIP_VCOREFS_CONTROL */
+int spm_get_spmfw_idx(void);
+void mtk_spmfw_init(int dvfsrc_en, int skip_check);
+void spm_dvfs_pwrap_cmd(int pwrap_cmd, int pwrap_vcore);
+
 enum {
 	SPM_PWRSTA = 0,
 	SPM_MD1_PWR_CON,

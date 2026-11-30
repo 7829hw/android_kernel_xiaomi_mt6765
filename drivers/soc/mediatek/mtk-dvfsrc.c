@@ -16,6 +16,11 @@
 #include <linux/soc/mediatek/mtk-pm-qos.h>
 #include <linux/soc/mediatek/mtk_sip_svc.h>
 #include "mtk-scpsys.h"
+#ifdef CONFIG_MACH_MT6765
+#include <linux/of_address.h>
+#include <mt-plat/mtk_devinfo.h>
+#include <mtk_spm.h>
+#endif
 #include <linux/regulator/consumer.h>
 #ifdef CONFIG_MTK_AEE_FEATURE
 #include <mt-plat/aee.h>
@@ -90,6 +95,9 @@ struct dvfsrc_soc_data {
 	const struct dvfsrc_opp **opps;
 	u32 num_setting;
 	const struct dvfsrc_setting_desc *init_setting;
+	/* used when the ATF does not implement MTK_SIP_VCOREFS_CONTROL */
+	int (*legacy_probe)(struct mtk_dvfsrc *dvfsrc);
+	int (*legacy_spm_init)(struct mtk_dvfsrc *dvfsrc);
 	struct dvfsrc_qos_data *qos_data;
 	u32 caps;
 	int (*get_target_level)(struct mtk_dvfsrc *dvfsrc);
@@ -126,12 +134,29 @@ struct mtk_dvfsrc {
 	struct notifier_block scpsys_notifier;
 	struct regulator *vcore_power;
 	bool opp_forced;
+	bool legacy;
+	bool legacy_dvfs_off;
+	bool legacy_active;
 };
 
 static DEFINE_MUTEX(pstate_lock);
 static DEFINE_SPINLOCK(force_req_lock);
 
 static bool is_dvfsrc_init_complete;
+
+static DEFINE_MUTEX(legacy_lock);
+static struct mtk_dvfsrc *legacy_dvfsrc;
+static bool legacy_initcall_done;
+
+/*
+ * On the legacy SPM interface DVFSRC only runs once mtk_dvfsrc_legacy_start()
+ * has set it up, and never when vcore DVFS is off. Until then requests are
+ * only recorded in the request registers and nothing waits for a level.
+ */
+static bool dvfsrc_legacy_inactive(struct mtk_dvfsrc *dvfsrc)
+{
+	return dvfsrc->legacy && !READ_ONCE(dvfsrc->legacy_active);
+}
 
 static BLOCKING_NOTIFIER_HEAD(dvfsrc_vchk_notifier);
 int register_dvfsrc_vchk_notifier(struct notifier_block *nb)
@@ -766,7 +791,8 @@ void mtk_dvfsrc_send_request(const struct device *dev, u32 cmd, u64 data)
 	int ret = 0;
 
 	if (cmd == MTK_DVFSRC_CMD_FORCE_OPP_REQUEST) {
-		if (dvfsrc->dvd->set_force_opp_level)
+		if (dvfsrc->dvd->set_force_opp_level &&
+		    !dvfsrc_legacy_inactive(dvfsrc))
 			dvfsrc->dvd->set_force_opp_level(dvfsrc, data);
 		return;
 	}
@@ -807,7 +833,7 @@ void mtk_dvfsrc_send_request(const struct device *dev, u32 cmd, u64 data)
 		break;
 	}
 
-	if (dvfsrc->opp_forced)
+	if (dvfsrc->opp_forced || dvfsrc_legacy_inactive(dvfsrc))
 		goto out;
 
 	if (dvfsrc->dvd->is_dvfsrc_enabled
@@ -936,6 +962,44 @@ static void dvfsrc_init_settings(struct mtk_dvfsrc *dvfsrc)
 		writel(setting[i].val, dvfsrc->regs + setting[i].offset);
 }
 
+/*
+ * Bring up vcore DVFS in the order the SPM firmware expects: vcore table and
+ * SPM vcore DVFS firmware first, then the DVFSRC registers, which enable
+ * DVFSRC. force_req_lock keeps a forced level from interleaving with the
+ * register table.
+ */
+static void mtk_dvfsrc_legacy_start(struct mtk_dvfsrc *dvfsrc)
+{
+	unsigned long flags;
+	int ret;
+
+	ret = dvfsrc->dvd->legacy_spm_init(dvfsrc);
+	if (ret) {
+		dev_err(dvfsrc->dev, "legacy SPM vcore DVFS init failed: %d\n",
+			ret);
+		return;
+	}
+
+	spin_lock_irqsave(&force_req_lock, flags);
+	dvfsrc_init_settings(dvfsrc);
+	spin_unlock_irqrestore(&force_req_lock, flags);
+
+	if (!dvfsrc->legacy_dvfs_off)
+		WRITE_ONCE(dvfsrc->legacy_active, true);
+
+	dev_info(dvfsrc->dev, "legacy SPM vcore DVFS init done\n");
+}
+
+static void mtk_dvfsrc_legacy_register(struct mtk_dvfsrc *dvfsrc)
+{
+	mutex_lock(&legacy_lock);
+	if (legacy_initcall_done)
+		mtk_dvfsrc_legacy_start(dvfsrc);
+	else
+		legacy_dvfsrc = dvfsrc;
+	mutex_unlock(&legacy_lock);
+}
+
 static int mtk_dvfsrc_probe(struct platform_device *pdev)
 {
 	struct arm_smccc_res ares;
@@ -1010,26 +1074,38 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 			dev_err(dvfsrc->dev, "unknown dram type %lu\n", ares.a1);
 			return -EINVAL;
 		}
+	} else if ((int)ares.a0 == SMCCC_RET_NOT_SUPPORTED &&
+		   dvfsrc->dvd->legacy_probe && dvfsrc->dvd->legacy_spm_init) {
+		dev_info(dvfsrc->dev,
+			 "no VCOREFS SiP service, using legacy SPM interface\n");
+		ret = dvfsrc->dvd->legacy_probe(dvfsrc);
+		if (ret)
+			return ret;
+		dvfsrc->legacy = true;
 	} else {
 		dev_err(dvfsrc->dev, "GET_SPM_INFO failed: %ld\n", (long)ares.a0);
 		return -ENODEV;
 	}
 
 	dev_info(dvfsrc->dev, "dram_type: %d\n", dvfsrc->dram_type);
-	arm_smccc_smc(MTK_SIP_VCOREFS_CONTROL, MTK_SIP_SPM_DVFSRC_INIT,
-		dvfsrc->flag, dvfsrc->vmode, 0, 0, 0, 0,
-		&ares);
 
-	if (!ares.a0)
-		dvfsrc_init_settings(dvfsrc);
-	else
-		dev_info(dvfsrc->dev, "spm init fails: %lx\n", ares.a0);
+	/* in legacy mode SPM and DVFSRC are set up once the SPM driver is up */
+	if (!dvfsrc->legacy) {
+		arm_smccc_smc(MTK_SIP_VCOREFS_CONTROL, MTK_SIP_SPM_DVFSRC_INIT,
+			      dvfsrc->flag, dvfsrc->vmode, 0, 0, 0, 0, &ares);
+
+		if (!ares.a0)
+			dvfsrc_init_settings(dvfsrc);
+		else
+			dev_info(dvfsrc->dev, "spm init fails: %lx\n", ares.a0);
+	}
 
 	platform_set_drvdata(pdev, dvfsrc);
 	pstate_notifier_register(dvfsrc);
 
-	if (HAS_CAP(dvfsrc->dvd->caps, DVFSRC_CAP_V_OPP_INIT) ||
-		HAS_CAP(dvfsrc->dvd->caps, DVFSRC_CAP_V_CHECKER))
+	if (!dvfsrc->legacy &&
+	    (HAS_CAP(dvfsrc->dvd->caps, DVFSRC_CAP_V_OPP_INIT) ||
+	     HAS_CAP(dvfsrc->dvd->caps, DVFSRC_CAP_V_CHECKER)))
 		mtk_dvfsrc_setup_vopp_table(dvfsrc);
 
 	ret = devm_of_platform_populate(&pdev->dev);
@@ -1041,8 +1117,29 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 
 	is_dvfsrc_init_complete = true;
 
+	if (dvfsrc->legacy)
+		mtk_dvfsrc_legacy_register(dvfsrc);
+
 	return 0;
 }
+
+/*
+ * The legacy SPM calls need the SPM driver, which is set up at
+ * late_initcall. Run them from late_initcall_sync, or from probe if that
+ * runs later.
+ */
+static int __init mtk_dvfsrc_legacy_init(void)
+{
+	mutex_lock(&legacy_lock);
+	legacy_initcall_done = true;
+	if (legacy_dvfsrc)
+		mtk_dvfsrc_legacy_start(legacy_dvfsrc);
+	legacy_dvfsrc = NULL;
+	mutex_unlock(&legacy_lock);
+
+	return 0;
+}
+late_initcall_sync(mtk_dvfsrc_legacy_init);
 
 static const struct dvfsrc_opp dvfsrc_opp_mt8183_lp4[] = {
 	{0, 0}, {0, 1}, {0, 2}, {1, 2},
@@ -1312,11 +1409,199 @@ static const struct dvfsrc_opp *dvfsrc_opps_mt6765[] = {
 	[4] = dvfsrc_opp_mt6765_0,
 };
 
+#ifdef CONFIG_MACH_MT6765
+/*
+ * The MT6765 ATF of Android P has no MTK_SIP_VCOREFS_CONTROL service. With
+ * it the kernel has to work out the vcore table from the PTPOD eFuses, load
+ * it into the SPM DVFS command slots and start the SPM vcore DVFS firmware
+ * through MTK_SIP_KERNEL_SPM_VCOREFS_ARGS before DVFSRC is enabled. The
+ * modem firmware of that release expects this setup to be in place.
+ */
+#define MT6765_NUM_VOPP			4
+#define MT6765_VCORE_BASE_UV		518750
+#define MT6765_VCORE_STEP_UV		6250
+#define MT6765_VB_STEP_UV		25000
+
+#define MT6765_EFUSE_PTPOD0		50
+#define MT6765_EFUSE_PTPOD10		60
+#define MT6765_EFUSE_INFO2		132
+
+/* SPM firmware index, used as dram_type */
+enum {
+	MT6765_SPMFW_LP4_3200,
+	MT6765_SPMFW_LP4X_3200,
+	MT6765_SPMFW_LP3_1866,
+	MT6765_SPMFW_LP4_2400,
+	MT6765_SPMFW_LP4X_2400,
+};
+
+#define MT6765_DVFSRC_EMI_MD2SPM0	0x30
+#define MT6765_DVFSRC_EMI_MD2SPM1	0x34
+#define MT6765_DVFSRC_EMI_MD2SPM2	0x38
+
+#define MT6765_WDT_LATCH_CTL		0x44
+#define MT6765_WDT_LATCH_CTL_KEY	0x95000000
+#define MT6765_WDT_LATCH_CTL_DVFSRC	BIT(13)
+#define MT6765_WDT_DEBUG_CTL2		0xa0
+#define MT6765_WDT_DEBUG_CTL2_KEY	0x55000000
+#define MT6765_WDT_DEBUG_CTL2_DVFSRC_EN	BIT(9)
+#define MT6765_WDT_KEY_MASK		GENMASK(31, 24)
+
+/* vcore of each opp, lowest voltage first as vopp_uv_tlb expects */
+static u32 mt6765_vopp_uv[MT6765_NUM_VOPP];
+
+/* SPM DVFS command slot of each opp, same order */
+static const int mt6765_vopp_pwrap_cmd[MT6765_NUM_VOPP] = { 4, 3, 2, 0 };
+
+static int mt6765_legacy_probe(struct mtk_dvfsrc *dvfsrc)
+{
+	u32 ptpod0 = get_devinfo_with_index(MT6765_EFUSE_PTPOD0);
+	u32 ptpod10 = get_devinfo_with_index(MT6765_EFUSE_PTPOD10);
+	u32 info2 = get_devinfo_with_index(MT6765_EFUSE_INFO2);
+	u32 md_vb, uv0, uv1, uv2, uv3;
+	int idx;
+
+	/* get_devinfo_with_index() returns all ones if it cannot read */
+	if (ptpod0 == U32_MAX || ptpod10 == U32_MAX || info2 == U32_MAX) {
+		dev_err(dvfsrc->dev, "cannot read the PTPOD eFuses\n");
+		return -EIO;
+	}
+
+	idx = spm_get_spmfw_idx();
+	if (idx < 0 || idx >= dvfsrc->dvd->num_setting) {
+		dev_err(dvfsrc->dev, "unknown spmfw index %d\n", idx);
+		return -EINVAL;
+	}
+	dvfsrc->dram_type = idx;
+
+	/* a part without PTPOD data runs the SPM firmware with vcore DVFS off */
+	dvfsrc->legacy_dvfs_off = ptpod0 == 0 || ptpod0 == 0x0000ff00;
+
+	/* modem voltage bin, lowers opp2 in 25 mV steps */
+	md_vb = (ptpod10 >> 10) & 0x3;
+	if (md_vb == 3)
+		md_vb = 2;
+
+	uv0 = 800000;
+	uv1 = 700000;
+	uv3 = 650000;
+	if (!dvfsrc->legacy_dvfs_off && !((ptpod10 >> 4) & 0x3f))
+		uv3 += MT6765_VB_STEP_UV;
+	uv2 = max_t(u32, 700000 - md_vb * MT6765_VB_STEP_UV, uv3);
+	if (info2 & 0x1) {
+		uv2 = uv1;
+		uv3 = uv1;
+	}
+
+	mt6765_vopp_uv[0] = uv3;
+	mt6765_vopp_uv[1] = uv2;
+	mt6765_vopp_uv[2] = uv1;
+	mt6765_vopp_uv[3] = uv0;
+	vopp_uv_tlb = mt6765_vopp_uv;
+	num_vopp = MT6765_NUM_VOPP;
+
+	dev_info(dvfsrc->dev, "vcore opp uV: %u %u %u %u (MD VB %u)\n",
+		 uv0, uv1, uv2, uv3, md_vb * MT6765_VB_STEP_UV);
+
+	return 0;
+}
+
+/*
+ * Hand DVFSRC to the reset generator: with DVFSRC_EN set TOPRGU takes
+ * DVFSRC into account on a watchdog or system reset, and the latch bit
+ * keeps the DVFSRC debug state across that reset. The 4.9 kernel set both
+ * before enabling DVFSRC; the upstream watchdog driver used here does not.
+ */
+static void mt6765_rgu_enable_dvfsrc(struct mtk_dvfsrc *dvfsrc)
+{
+	struct device_node *np;
+	void __iomem *base;
+	u32 val;
+
+	np = of_find_compatible_node(NULL, NULL, "mediatek,mt6765-wdt");
+	if (!np) {
+		dev_warn(dvfsrc->dev, "no TOPRGU node\n");
+		return;
+	}
+	base = of_iomap(np, 0);
+	of_node_put(np);
+	if (!base) {
+		dev_warn(dvfsrc->dev, "cannot map TOPRGU\n");
+		return;
+	}
+
+	val = readl(base + MT6765_WDT_DEBUG_CTL2) & ~MT6765_WDT_KEY_MASK;
+	val |= MT6765_WDT_DEBUG_CTL2_KEY | MT6765_WDT_DEBUG_CTL2_DVFSRC_EN;
+	writel(val, base + MT6765_WDT_DEBUG_CTL2);
+
+	val = readl(base + MT6765_WDT_LATCH_CTL) & ~MT6765_WDT_KEY_MASK;
+	val |= MT6765_WDT_LATCH_CTL_KEY | MT6765_WDT_LATCH_CTL_DVFSRC;
+	writel(val, base + MT6765_WDT_LATCH_CTL);
+
+	dev_info(dvfsrc->dev, "TOPRGU DEBUG_CTL2 %#x LATCH_CTL %#x\n",
+		 readl(base + MT6765_WDT_DEBUG_CTL2),
+		 readl(base + MT6765_WDT_LATCH_CTL));
+	iounmap(base);
+}
+
+static int mt6765_legacy_spm_init(struct mtk_dvfsrc *dvfsrc)
+{
+	int dvfsrc_en = 0;
+	int fw, i;
+
+	if (!mtk_spm_drv_ready())
+		return -ENODEV;
+
+	/* -1: no answer, 0: not loaded, 1: loaded, 2: loaded and running */
+	fw = spm_load_firmware_status();
+	if (fw < 1) {
+		dev_err(dvfsrc->dev, "SPM firmware not loaded: %d\n", fw);
+		return -ENODEV;
+	}
+
+	mt6765_rgu_enable_dvfsrc(dvfsrc);
+
+	/* opp0 (highest vcore) first, as the 4.9 kernel did */
+	for (i = MT6765_NUM_VOPP - 1; i >= 0; i--)
+		spm_dvfs_pwrap_cmd(mt6765_vopp_pwrap_cmd[i],
+				   DIV_ROUND_UP(mt6765_vopp_uv[i] -
+						MT6765_VCORE_BASE_UV,
+						MT6765_VCORE_STEP_UV));
+
+	if (!dvfsrc->legacy_dvfs_off)
+		dvfsrc_en = 1 | (dvfsrc->flag << 1);
+	else
+		dev_info(dvfsrc->dev, "PTPOD eFuse blank, vcore DVFS off\n");
+
+	mtk_spmfw_init(dvfsrc_en, 1);
+
+	fw = spm_load_firmware_status();
+	if (fw != 2)
+		dev_warn(dvfsrc->dev, "SPM firmware not running: %d\n", fw);
+	else
+		dev_info(dvfsrc->dev, "SPM vcore DVFS firmware running\n");
+
+	/* LP3 and LP4X parts also route the modem EMI requests to the SPM */
+	if (dvfsrc->dram_type != MT6765_SPMFW_LP4_3200 &&
+	    dvfsrc->dram_type != MT6765_SPMFW_LP4_2400) {
+		writel(0x0000003f, dvfsrc->regs + MT6765_DVFSRC_EMI_MD2SPM0);
+		writel(0x00000000, dvfsrc->regs + MT6765_DVFSRC_EMI_MD2SPM1);
+		writel(0x000080c0, dvfsrc->regs + MT6765_DVFSRC_EMI_MD2SPM2);
+	}
+
+	return 0;
+}
+#endif /* CONFIG_MACH_MT6765 */
+
 static const struct dvfsrc_soc_data mt6765_data = {
 	.opps = dvfsrc_opps_mt6765,
 	.num_opp = ARRAY_SIZE(dvfsrc_opp_mt6765_0),
 	.init_setting = dvfsrc_setting_mt6765,
 	.num_setting = ARRAY_SIZE(dvfsrc_setting_mt6765),
+#ifdef CONFIG_MACH_MT6765
+	.legacy_probe = mt6765_legacy_probe,
+	.legacy_spm_init = mt6765_legacy_spm_init,
+#endif
 	.regs = mt6761_regs,
 	.caps = DVFSRC_CAP_V_OPP_INIT |
 		DVFSRC_CAP_V_CHECKER |
