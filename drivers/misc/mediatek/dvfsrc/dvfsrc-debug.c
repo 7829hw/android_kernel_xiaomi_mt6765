@@ -113,7 +113,8 @@ static int dvfsrc_vcore_check(struct notifier_block *b,
 
 	dvfsrc = container_of(b, struct mtk_dvfsrc, dvfsrc_vchk_notifier);
 
-	if ((!dvfsrc->vcore_power) || (gear > dvfsrc->num_vopp))
+	if (!dvfsrc->vcore_power || !dvfsrc->vopp_uv_tlb ||
+	    gear >= dvfsrc->num_vopp)
 		return NOTIFY_DONE;
 
 	predict_uv = dvfsrc->vopp_uv_tlb[gear];
