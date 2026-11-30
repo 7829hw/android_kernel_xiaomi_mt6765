@@ -1004,12 +1004,16 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 		&ares);
 
 	if (!ares.a0) {
-		if (ares.a1 < dvfsrc->dvd->num_setting)
+		if (ares.a1 < dvfsrc->dvd->num_setting) {
 			dvfsrc->dram_type = ares.a1;
-		else
+		} else {
+			dev_err(dvfsrc->dev, "unknown dram type %lu\n", ares.a1);
 			return -EINVAL;
-	} else
+		}
+	} else {
+		dev_err(dvfsrc->dev, "GET_SPM_INFO failed: %ld\n", (long)ares.a0);
 		return -ENODEV;
+	}
 
 	dev_info(dvfsrc->dev, "dram_type: %d\n", dvfsrc->dram_type);
 	arm_smccc_smc(MTK_SIP_VCOREFS_CONTROL, MTK_SIP_SPM_DVFSRC_INIT,
