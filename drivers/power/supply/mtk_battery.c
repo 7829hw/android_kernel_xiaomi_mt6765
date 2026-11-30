@@ -232,17 +232,71 @@ static int get_batid_by_serialnumber(void)
 	return 0;
 }
 
+/*
+ * Boards that tell their battery packs apart by an ID resistor name the
+ * AUXADC channel that reads it "batteryID-channel" in the gauge node and
+ * list the upper voltage bound in mV of each ID but the last one in
+ * "mediatek,battery-id-voltage-mv".
+ */
+static int get_batid_by_auxadc(void)
+{
+	u32 bound[TOTAL_BATTERY_NUMBER - 1];
+	struct platform_device *pdev;
+	struct iio_channel *chan;
+	struct device_node *np;
+	int n, mv, ret, id;
+
+	np = of_find_node_by_name(NULL, "mtk_gauge");
+	if (!np)
+		return -ENODEV;
+
+	n = of_property_count_u32_elems(np, "mediatek,battery-id-voltage-mv");
+	if (n <= 0 || n > ARRAY_SIZE(bound) ||
+	    of_property_read_u32_array(np, "mediatek,battery-id-voltage-mv",
+				       bound, n)) {
+		of_node_put(np);
+		return -ENODEV;
+	}
+
+	pdev = of_find_device_by_node(np);
+	of_node_put(np);
+	if (!pdev)
+		return -ENODEV;
+
+	chan = iio_channel_get(&pdev->dev, "batteryID-channel");
+	if (IS_ERR(chan)) {
+		ret = PTR_ERR(chan);
+		goto out;
+	}
+	ret = iio_read_channel_processed(chan, &mv);
+	iio_channel_release(chan);
+	if (ret < 0)
+		goto out;
+
+	for (id = 0; id < n; id++)
+		if (mv < bound[id])
+			break;
+	bm_err("battery id voltage %d mV, battery id %d\n", mv, id);
+	ret = id;
+out:
+	put_device(&pdev->dev);
+	if (ret < 0)
+		bm_err("cannot read the battery id voltage: %d\n", ret);
+	return ret;
+}
+
+int fgauge_get_profile_id(void)
+{
+	int id = get_batid_by_auxadc();
+
+	if (id >= 0)
+		return id;
 #ifdef MTK_GET_BATTERY_ID_BY_SERIALNUMBER
-int fgauge_get_profile_id(void)
-{
 	return get_batid_by_serialnumber();
-}
 #else
-int fgauge_get_profile_id(void)
-{
 	return 0;
-}
 #endif
+}
 
 int wakeup_fg_algo_cmd(
 	struct mtk_battery *gm, unsigned int flow_state, int cmd, int para1)
