@@ -211,6 +211,9 @@ void get_moto_wmt_soc_file_name(char *name)
 
 	num = sizeof(products_list) / sizeof(moto_product);
 	for (i=0; i<num; i++) {
+		/* the list ends with an all-empty entry */
+		if (!(products_list+i)->hw_device[0])
+			break;
 		if (strncmp(device, (products_list+i)->hw_device, ARRAY_VALUE_MAX) == 0) {
 			if (strncmp(radio, (products_list+i)->hw_radio, ARRAY_VALUE_MAX) == 0
 				|| strncmp((products_list+i)->hw_radio, "all", ARRAY_VALUE_MAX) == 0) {
