@@ -114,6 +114,11 @@
  *
  ************************************************************************/
 
+/* Xiaomi Redmi 6 (cereus) */
+#define CEREUS_OV12A10_OFILM_SENSOR_ID          0x1241
+#define SENSOR_DRVNAME_CEREUS_OV12A10_OFILM_MIPI_RAW \
+	"cereus_ov12a10_ofilm_mipi_raw"
+
 /* Onyx */
 #define OV13B10LN_SENSOR_ID                       0x0D42
 #define SENSOR_DRVNAME_OV13B10LN_MIPI_RAW         "ov13b10ln_mipi_raw"

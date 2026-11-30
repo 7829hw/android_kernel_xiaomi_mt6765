@@ -15,6 +15,15 @@
  *     mediatek\custom\common\hal\imgsensor\src\sensorlist.cpp
  */
 struct IMGSENSOR_INIT_FUNC_LIST kdSensorList[MAX_NUM_OF_SUPPORT_SENSOR] = {
+	/*
+	 * Xiaomi Redmi 6 (cereus): its camera HAL addresses the sensors by
+	 * their index in this list, so keep them first and in this order.
+	 */
+#if defined(CEREUS_OV12A10_OFILM_MIPI_RAW)
+	{CEREUS_OV12A10_OFILM_SENSOR_ID,
+	SENSOR_DRVNAME_CEREUS_OV12A10_OFILM_MIPI_RAW,
+	CEREUS_OV12A10_OFILM_MIPI_RAW_SensorInit},
+#endif
 #if defined(S5K4H7_MIPI_RAW)
 	{S5K4H7_SENSOR_ID,
 	SENSOR_DRVNAME_S5K4H7_MIPI_RAW,

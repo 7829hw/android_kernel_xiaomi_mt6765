@@ -108,5 +108,19 @@ struct IMGSENSOR_HW_POWER_SEQ platform_power_sequence[] = {
 
 /* Per-sensor sequences, looked up by driver name */
 struct IMGSENSOR_HW_POWER_SEQ sensor_power_sequence[] = {
+#if defined(CEREUS_OV12A10_OFILM_MIPI_RAW)
+	{
+		SENSOR_DRVNAME_CEREUS_OV12A10_OFILM_MIPI_RAW,
+		{
+			{SensorMCLK, Vol_High, 0},
+			{RST, Vol_Low, 10},
+			{AVDD, Vol_2800, 5},
+			{DOVDD, Vol_1800, 5},
+			{DVDD, Vol_1200, 5},
+			{RST, Vol_Low, 5},
+			{RST, Vol_High, 5},
+		},
+	},
+#endif
 	{NULL},
 };
