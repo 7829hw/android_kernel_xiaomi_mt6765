@@ -543,6 +543,30 @@ OUT:
 	return retval;
 }
 
+/*
+ * The CONSYS controller of MT6765 lists Read and Write Default Erroneous
+ * Data Reporting as supported, but answers Read with a Command Status of
+ * UNKNOWN_HCI_COMMAND. The Android Bluetooth stack sends Read whenever
+ * the bit is set and aborts on the unexpected status event. Clear both
+ * commands from the Read Local Supported Commands reply, like the
+ * HCI_QUIRK_BROKEN_ERR_DATA_REPORTING quirk of the mainline Bluetooth core.
+ */
+#define BT_H4_EVT			0x04
+#define BT_EVT_CMD_COMPLETE		0x0e
+#define BT_SUPP_CMDS_EVT_LEN		(1 + 2 + 1 + 64)
+#define BT_SUPP_CMDS_OCTET(n)		(7 + (n))
+
+static void bt_fixup_supported_commands(UINT8 *pkt, INT32 len)
+{
+	if (len < 3 + BT_SUPP_CMDS_EVT_LEN || pkt[0] != BT_H4_EVT ||
+	    pkt[1] != BT_EVT_CMD_COMPLETE || pkt[2] < BT_SUPP_CMDS_EVT_LEN ||
+	    pkt[4] != 0x02 || pkt[5] != 0x10 || pkt[6] != 0x00)
+		return;
+
+	/* Octet 18 bit 2: Read, bit 3: Write Default Erroneous Data Reporting */
+	pkt[BT_SUPP_CMDS_OCTET(18)] &= ~(BIT(2) | BIT(3));
+}
+
 ssize_t BT_read(struct file *filp, char __user *buf, size_t count, loff_t *f_pos)
 {
 	INT32 retval = 0;
@@ -621,6 +645,7 @@ ssize_t BT_read(struct file *filp, char __user *buf, size_t count, loff_t *f_pos
 			if (g_bt_trace_pt)
 				bt_dbg_tp_evt(TP_ACT_RD_OUT, 0, retval, i_buf);
 			BT_LOG_PRT_DBG_RAW(i_buf, retval, "%s: len[%d], RX: ", __func__, retval);
+			bt_fixup_supported_commands(i_buf, retval);
 			break;
 		}
 	} while (!mtk_wcn_stp_is_rxqueue_empty(BT_TASK_INDX) && rstflag == 0);
