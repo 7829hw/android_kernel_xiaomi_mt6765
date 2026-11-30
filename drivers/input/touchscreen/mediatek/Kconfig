@@ -54,6 +54,8 @@ config TOUCHSCREEN_MTK_FOCALTECH_TS
 	  module will be called.
 
 source "drivers/input/touchscreen/mediatek/focaltech_touch/Kconfig"
+source "drivers/input/touchscreen/mediatek/SOLOMON/Kconfig"
+source "drivers/input/touchscreen/mediatek/goodix917d/Kconfig"
 
 config TOUCHSCREEN_MTK_GT1151
 	bool "GT1151 for Mediatek package"
