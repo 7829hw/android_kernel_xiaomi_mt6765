@@ -122,6 +122,14 @@
 	cam2_vcama-supply = <&mt_pmic_vcama_ldo_reg>;
 	cam2_vcamd-supply = <&mt_pmic_vcamd_ldo_reg>;
 	cam2_vcamio-supply = <&mt_pmic_vcamio_ldo_reg>;
+
+	/*
+	 * Only power a socket for the sensor driver made for it: main
+	 * OV12A10 (I2C 2), front S5K5E8YX (I2C 4), depth S5K5E8YX (I2C 6).
+	 */
+	cam0_enable_sensor = "cereus_ov12a10_ofilm_mipi_raw";
+	cam1_enable_sensor = "cactus_s5k5e8yx_ofilm_mipi_raw";
+	cam2_enable_sensor = "cereus_s5k5e8yxaux_mipi_raw";
 };
 
 /* Main camera VCM */
