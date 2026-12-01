@@ -73,6 +73,7 @@ struct ccu_mailbox_t *pMailBox[MAX_MAILBOX_NUM];
 static struct ccu_msg_t receivedCcuCmd;
 static struct ccu_msg_t CcuAckCmd;
 static uint32_t i2c_buffer_mva;
+static struct m4u_client_t *ccu_m4u_client;
 static DEFINE_MUTEX(ccu_i2c_mutex);
 
 /*isr work management*/
@@ -155,6 +156,11 @@ static int _ccu_deallocate_mva(struct ion_client **client,
 	struct ion_handle **handle)
 {
 	LOG_DBG("X-:%s\n", __func__);
+	if (ccu_m4u_client && i2c_buffer_mva) {
+		m4u_dealloc_mva(ccu_m4u_client, CCUG_OF_M4U_PORT,
+			i2c_buffer_mva);
+		i2c_buffer_mva = 0;
+	}
 	if (*handle != NULL) {
 		_ccu_ion_free_handle(*client, *handle);
 		_ccu_ion_destroy(*client);
@@ -186,6 +192,27 @@ static int _ccu_allocate_mva(uint32_t *mva, void *va,
 		LOG_ERR("fail to config m4u port!\n");
 		_ccu_ion_destroy(ccu_ion_client);
 		return ret;
+	}
+
+	/*
+	 * The CCU writes the sensor I2C commands into this page of the I2C
+	 * controller's DMA buffer through its M4U port, at the address that
+	 * CCU_IOCTL_GET_I2C_DMA_BUF_ADDR hands to user space.
+	 */
+	if (!ccu_m4u_client) {
+		ccu_m4u_client = m4u_create_client();
+		if (IS_ERR_OR_NULL(ccu_m4u_client)) {
+			ccu_m4u_client = NULL;
+			LOG_ERR("fail to create m4u client\n");
+			return -ENOMEM;
+		}
+	}
+	ret = m4u_alloc_mva(ccu_m4u_client, CCUG_OF_M4U_PORT,
+		(unsigned long)va, NULL, PAGE_SIZE,
+		M4U_PROT_READ | M4U_PROT_WRITE, 0, mva);
+	if (ret) {
+		LOG_ERR("fail to map i2c dma buffer: %d\n", ret);
+		*mva = 0;
 	}
 	return ret;
 }
