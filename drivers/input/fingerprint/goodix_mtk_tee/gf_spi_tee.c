@@ -200,6 +200,7 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 	int ret = 0;
 	struct device_node *node = NULL;
 	struct platform_device *pdev = NULL;
+	struct pinctrl_state *pins_default;
 
 	// it means we have got the pin controllers.
 	if (NULL != gf_dev->pinctrl_gpios) {
@@ -269,18 +270,32 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 		}
 	}
 
+	/*
+	 * Motorola boards name the states "fingerprint_reset_*". The MTK
+	 * reference and Xiaomi boards (whose odmdtbo overlay is applied by
+	 * the stock bootloader) use "default", "reset_high" and "reset_low".
+	 */
 	gf_dev->pins_reset_high = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "fingerprint_reset_high");
+	if (IS_ERR(gf_dev->pins_reset_high))
+		gf_dev->pins_reset_high = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "reset_high");
 	if (IS_ERR(gf_dev->pins_reset_high)) {
 		ret = PTR_ERR(gf_dev->pins_reset_high);
 		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl reset_high\n", __func__);
 		return ret;
 	}
 	gf_dev->pins_reset_low = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "fingerprint_reset_low");
+	if (IS_ERR(gf_dev->pins_reset_low))
+		gf_dev->pins_reset_low = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "reset_low");
 	if (IS_ERR(gf_dev->pins_reset_low)) {
 		ret = PTR_ERR(gf_dev->pins_reset_low);
 		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl reset_low\n", __func__);
 		return ret;
 	}
+
+	/* The "default" state, if any, sets up the interrupt pin. */
+	pins_default = pinctrl_lookup_state(gf_dev->pinctrl_gpios, PINCTRL_STATE_DEFAULT);
+	if (!IS_ERR(pins_default))
+		pinctrl_select_state(gf_dev->pinctrl_gpios, pins_default);
 
 	gf_debug(DEBUG_LOG, "%s success\n", __func__);
 	return 0;
