@@ -118,6 +118,10 @@
 #define CEREUS_OV12A10_OFILM_SENSOR_ID          0x1241
 #define SENSOR_DRVNAME_CEREUS_OV12A10_OFILM_MIPI_RAW \
 	"cereus_ov12a10_ofilm_mipi_raw"
+/* front: S5K5E8YX OFILM module, the Android 9 cactus driver */
+#define CACTUS_S5K5E8YX_OFILM_SENSOR_ID         0x5e80
+#define SENSOR_DRVNAME_CACTUS_S5K5E8YX_OFILM_MIPI_RAW \
+	"cactus_s5k5e8yx_ofilm_mipi_raw"
 
 /* Onyx */
 #define OV13B10LN_SENSOR_ID                       0x0D42
