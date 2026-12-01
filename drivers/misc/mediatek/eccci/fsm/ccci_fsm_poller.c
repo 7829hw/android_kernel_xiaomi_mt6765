@@ -72,6 +72,15 @@ static int fsm_get_no_response_assert_type(struct ccci_fsm_poller *poller_ctl)
 	return MD_FORCE_ASSERT_BY_MD_NO_RESPONSE;
 }
 
+/* msleep() without contributing to the load average */
+static void fsm_poll_msleep_idle(unsigned int msecs)
+{
+	unsigned long timeout = msecs_to_jiffies(msecs) + 1;
+
+	while (timeout)
+		timeout = schedule_timeout_idle(timeout);
+}
+
 static int fsm_poll_main(void *data)
 {
 	struct ccci_fsm_poller *poller_ctl = (struct ccci_fsm_poller *)data;
@@ -136,7 +145,7 @@ static int fsm_poll_main(void *data)
 			}
 		}
 next:
-		msleep(POLLING_INTERVAL_TIME);
+		fsm_poll_msleep_idle(POLLING_INTERVAL_TIME);
 	}
 	return 0;
 }
