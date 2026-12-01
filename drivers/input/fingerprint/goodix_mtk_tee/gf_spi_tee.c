@@ -197,47 +197,73 @@ long int kernel_time(unsigned int step)
 static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 {
 #ifdef CONFIG_OF
-	int ret = 0;
-	struct device_node *node = NULL;
-	struct platform_device *pdev = NULL;
-	struct pinctrl_state *pins_default;
+	int ret;
+	struct device_node *node;
+	struct platform_device *pdev;
+	struct pinctrl *pinctrl;
+	struct pinctrl_state *pins_reset_high, *pins_reset_low, *pins_default;
 
-	// it means we have got the pin controllers.
-	if (NULL != gf_dev->pinctrl_gpios) {
+	/*
+	 * The handle is only stored once everything below has succeeded, so
+	 * a failed attempt is retried on the next open.
+	 */
+	if (gf_dev->pinctrl_gpios)
 		return 0;
-	}
 
 	node = of_find_compatible_node(NULL, NULL, "mediatek,fingerprint-goodix");
-	if (node) {
-		pdev = of_find_device_by_node(node);
-		if (pdev) {
-			gf_dev->pinctrl_gpios = devm_pinctrl_get(&pdev->dev);
-			if (IS_ERR(gf_dev->pinctrl_gpios)) {
-				ret = PTR_ERR(gf_dev->pinctrl_gpios);
-				gf_dev->pinctrl_gpios = NULL;
-				gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl\n", __func__);
-				return ret;
-			}
-		} else {
-			gf_debug(ERR_LOG, "%s platform device is null\n", __func__);
-			return -EINVAL;
-		}
-	} else {
+	if (!node) {
 		gf_debug(ERR_LOG, "%s device node is null\n", __func__);
-		return -EINVAL;
+		return -ENODEV;
+	}
+	pdev = of_find_device_by_node(node);
+	if (!pdev) {
+		gf_debug(ERR_LOG, "%s platform device is null\n", __func__);
+		ret = -ENODEV;
+		goto out_node;
 	}
 
-	if(of_property_read_bool(node,"rgltr-ctrl-support")) {
-		gf_dev->rgltr_ctrl_support = 1;
-	} else {
-		gf_dev->rgltr_ctrl_support = 0;
-		pr_err("goodix: No regulator control parameter defined\n");
+	pinctrl = devm_pinctrl_get(&pdev->dev);
+	if (IS_ERR(pinctrl)) {
+		ret = PTR_ERR(pinctrl);
+		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl\n", __func__);
+		goto out_pdev;
 	}
+
+	/*
+	 * Motorola boards name the states "fingerprint_reset_*". The MTK
+	 * reference and Xiaomi boards (whose odmdtbo overlay is applied by
+	 * the stock bootloader) use "default", "reset_high" and "reset_low".
+	 */
+	pins_reset_high = pinctrl_lookup_state(pinctrl, "fingerprint_reset_high");
+	if (IS_ERR(pins_reset_high))
+		pins_reset_high = pinctrl_lookup_state(pinctrl, "reset_high");
+	if (IS_ERR(pins_reset_high)) {
+		ret = PTR_ERR(pins_reset_high);
+		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl reset_high\n", __func__);
+		goto err_pinctrl;
+	}
+	pins_reset_low = pinctrl_lookup_state(pinctrl, "fingerprint_reset_low");
+	if (IS_ERR(pins_reset_low))
+		pins_reset_low = pinctrl_lookup_state(pinctrl, "reset_low");
+	if (IS_ERR(pins_reset_low)) {
+		ret = PTR_ERR(pins_reset_low);
+		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl reset_low\n", __func__);
+		goto err_pinctrl;
+	}
+
+	gf_dev->rgltr_ctrl_support = of_property_read_bool(node, "rgltr-ctrl-support");
+	if (!gf_dev->rgltr_ctrl_support)
+		pr_err("goodix: No regulator control parameter defined\n");
 	if (gf_dev->rgltr_ctrl_support) {
 		gf_dev->pwr_supply = regulator_get(&pdev->dev, "fp,vdd");
 		if (IS_ERR_OR_NULL(gf_dev->pwr_supply)) {
+			ret = gf_dev->pwr_supply ? PTR_ERR(gf_dev->pwr_supply) : 0;
 			gf_dev->pwr_supply = NULL;
 			gf_dev->rgltr_ctrl_support = 0;
+			if (ret == -EPROBE_DEFER) {
+				pr_warn("goodix: fp,vdd not ready yet\n");
+				goto err_pinctrl;
+			}
 			pr_warn("goodix Unable to get fp,vdd");
 		} else {
 			ret = of_property_read_u32_array(node, "fp,voltage-range", gf_dev->pwr_voltage_range, 2);
@@ -245,13 +271,12 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 				gf_dev->pwr_voltage_range[0] = -1;
 				gf_dev->pwr_voltage_range[1] = -1;
 			}
-			if (regulator_count_voltages(gf_dev->pwr_supply) > 0) {
-				if((gf_dev->pwr_voltage_range[0] >0) && (gf_dev->pwr_voltage_range[1] > 0))
-					ret = regulator_set_voltage(gf_dev->pwr_supply,
-						gf_dev->pwr_voltage_range[0], gf_dev->pwr_voltage_range[1]);
-				if (ret) {
+			if (regulator_count_voltages(gf_dev->pwr_supply) > 0 &&
+			    gf_dev->pwr_voltage_range[0] > 0 && gf_dev->pwr_voltage_range[1] > 0) {
+				ret = regulator_set_voltage(gf_dev->pwr_supply,
+					gf_dev->pwr_voltage_range[0], gf_dev->pwr_voltage_range[1]);
+				if (ret)
 					pr_warn("goodix: %s : set vdd regulator voltage failed %d \n", __func__, ret);
-				}
 			}
 		}
 	}
@@ -264,55 +289,40 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 			ret = gpio_request(gf_dev->pwr_gpio, "goodix_pwr");
 			if (ret) {
 				pr_err("goodix: failed to request pwr gpio, rc = %d\n", ret);
+				gf_dev->pwr_gpio = -EINVAL;
 				goto err_pwr;
 			}
 			gpio_direction_output(gf_dev->pwr_gpio, 1);
 		}
 	}
 
-	/*
-	 * Motorola boards name the states "fingerprint_reset_*". The MTK
-	 * reference and Xiaomi boards (whose odmdtbo overlay is applied by
-	 * the stock bootloader) use "default", "reset_high" and "reset_low".
-	 */
-	gf_dev->pins_reset_high = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "fingerprint_reset_high");
-	if (IS_ERR(gf_dev->pins_reset_high))
-		gf_dev->pins_reset_high = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "reset_high");
-	if (IS_ERR(gf_dev->pins_reset_high)) {
-		ret = PTR_ERR(gf_dev->pins_reset_high);
-		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl reset_high\n", __func__);
-		goto err_pinctrl;
-	}
-	gf_dev->pins_reset_low = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "fingerprint_reset_low");
-	if (IS_ERR(gf_dev->pins_reset_low))
-		gf_dev->pins_reset_low = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "reset_low");
-	if (IS_ERR(gf_dev->pins_reset_low)) {
-		ret = PTR_ERR(gf_dev->pins_reset_low);
-		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl reset_low\n", __func__);
-		goto err_pinctrl;
-	}
-
 	/* The "default" state, if any, sets up the interrupt pin. */
-	pins_default = pinctrl_lookup_state(gf_dev->pinctrl_gpios, PINCTRL_STATE_DEFAULT);
+	pins_default = pinctrl_lookup_state(pinctrl, PINCTRL_STATE_DEFAULT);
 	if (!IS_ERR(pins_default))
-		pinctrl_select_state(gf_dev->pinctrl_gpios, pins_default);
+		pinctrl_select_state(pinctrl, pins_default);
 
+	gf_dev->pins_reset_high = pins_reset_high;
+	gf_dev->pins_reset_low = pins_reset_low;
+	gf_dev->pinctrl_gpios = pinctrl;
 	gf_debug(DEBUG_LOG, "%s success\n", __func__);
-	return 0;
-err_pinctrl:
-	/* Never hand an error pointer to pinctrl_select_state() later. */
-	gf_dev->pins_reset_high = NULL;
-	gf_dev->pins_reset_low = NULL;
-	return ret;
+	ret = 0;
+	goto out_pdev;
+
 err_pwr:
-	if (!IS_ERR_OR_NULL(gf_dev->pwr_supply))
-	{
-		pr_info(" %s goodix:  devm_regulator_put \n", __func__);
+	if (gf_dev->pwr_supply) {
 		regulator_put(gf_dev->pwr_supply);
-		gf_dev->pwr_supply= NULL;
+		gf_dev->pwr_supply = NULL;
 	}
-#endif
+err_pinctrl:
+	devm_pinctrl_put(pinctrl);
+out_pdev:
+	put_device(&pdev->dev);
+out_node:
+	of_node_put(node);
 	return ret;
+#else
+	return 0;
+#endif
 }
 
 static int gf_hw_power_enable(struct gf_device *gf_dev, u8 onoff)
@@ -326,6 +336,8 @@ static int gf_hw_power_enable(struct gf_device *gf_dev, u8 onoff)
 		if(gf_dev->rgltr_ctrl_support && !IS_ERR_OR_NULL(gf_dev->pwr_supply)) {
 			rc = regulator_enable(gf_dev->pwr_supply);
 			pr_warn("goodix:  %s : enable  pwr_supply return %d \n", __func__, rc);
+			if (rc)
+				return rc;
 		}
 		if (gpio_is_valid(gf_dev->pwr_gpio)) {
 			gpio_direction_output(gf_dev->pwr_gpio, 1);
@@ -1021,12 +1033,17 @@ static int gf_open(struct inode *inode, struct file *filp)
 	mutex_unlock(&device_list_lock);
 
 	if (status == 0) {
-		gf_get_gpio_dts_info(gf_dev);
-		gf_hw_power_enable(gf_dev, 1);
+		status = gf_get_gpio_dts_info(gf_dev);
+		if (!status)
+			status = gf_hw_power_enable(gf_dev, 1);
+	}
 
+	if (status == 0) {
 		filp->private_data = gf_dev;
 		nonseekable_open(inode, filp);
 		gf_debug(INFO_LOG, "%s, Success to open device. irq = %d\n", __func__, gf_dev->irq);
+	} else if (status != -ENXIO) {
+		gf_debug(ERR_LOG, "%s, failed to set up the sensor: %d\n", __func__, status);
 	} else {
 		gf_debug(ERR_LOG, "%s, No device for minor %d\n", __func__, iminor(inode));
 	}
