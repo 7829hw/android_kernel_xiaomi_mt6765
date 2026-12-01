@@ -82,7 +82,7 @@ static const struct TEEC_UUID gf_teei_ta_uuid = { 0x8888c03f, 0xc30c, 0x4dd0,
 #define GF_DEV_MAJOR 0	/* assigned */
 
 #define GF_CLASS_NAME "goodix_fp"
-#define GF_INPUT_NAME "gf-keys"
+#define GF_INPUT_NAME CONFIG_FINGERPRINT_GOODIX_MTK_TEE_INPUT_NAME
 
 #define GF_LINUX_VERSION "V1.01.04"
 

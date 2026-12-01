@@ -17,3 +17,14 @@ config FINGERPRINT_GOODIX_MTK_TEE_TEEI_TA
 	  sensor switches it to the Goodix TA.
 
 	  If unsure, say N.
+
+config FINGERPRINT_GOODIX_MTK_TEE_INPUT_NAME
+	string "Name of the Goodix navigation input device"
+	depends on FINGERPRINT_GOODIX_MTK_TEE
+	default "gf-keys"
+	help
+	  Name of the input device through which the HAL reports keys and
+	  navigation gestures (GF_IOC_INPUT_KEY_EVENT, GF_IOC_NAV_EVENT).
+	  Android picks the key layout by this name, so it has to match the
+	  one the board's userspace ships, such as "uinput-goodix" for the
+	  Xiaomi mt6765 boards.
