@@ -453,9 +453,7 @@ static int tpd_fb_notifier_callback(
 		if (event == FB_EARLY_EVENT_BLANK){
 			TPD_DMESG("LCD OFF Notify\n");
 			if (g_tpd_drv && !tpd_suspend_flag) {
-				err = cancel_work_sync(&touch_resume_work);
-				if (!err)
-					TPD_DMESG("cancel resume_workqueue failed\n");
+				cancel_work_sync(&touch_resume_work);
 				g_tpd_drv->suspend(NULL);
 			}
 			tpd_suspend_flag = 1;
@@ -485,9 +483,7 @@ static int tpd_fb_notifier_callback(
 	case FB_BLANK_POWERDOWN:
 		TPD_DMESG("LCD OFF Notify\n");
 		if (g_tpd_drv && !tpd_suspend_flag) {
-			err = cancel_work_sync(&touch_resume_work);
-			if (!err)
-				TPD_DMESG("cancel resume_workqueue failed\n");
+			cancel_work_sync(&touch_resume_work);
 			g_tpd_drv->suspend(NULL);
 		}
 		tpd_suspend_flag = 1;
