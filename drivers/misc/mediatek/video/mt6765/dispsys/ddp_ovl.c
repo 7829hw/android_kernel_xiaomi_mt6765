@@ -538,8 +538,12 @@ static int ovl_layer_config(enum DISP_MODULE_ENUM module, unsigned int layer,
 
 	/* check dim layer fmt */
 	if (cfg->source == OVL_LAYER_SOURCE_RESERVED) {
+		/*
+		 * The HWC sends its opaque bottom fill with alpha off, which
+		 * the hardware draws as intended: not an error.
+		 */
 		if (cfg->aen == 0)
-			DDPERR("dim layer%d ahpha enable should be 1!\n",
+			DDPDBG("dim layer%d ahpha enable should be 1!\n",
 				layer);
 		format = UFMT_RGB888;
 	}
