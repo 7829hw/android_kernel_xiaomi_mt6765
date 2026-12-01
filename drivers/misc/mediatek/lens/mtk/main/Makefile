@@ -41,7 +41,11 @@ mainaf-y  += common/bu6424af/BU6424AF.o
 mainaf-y  += common/bu6429af/BU6429AF.o
 mainaf-y  += common/bu64748af/bu64748_function.o
 mainaf-y  += common/bu64748af/bu64748af.o
+ifeq ($(CONFIG_MTK_LENS_CEREUS_DW9714AF),y)
+mainaf-y  += common/cereus_dw9714af/CEREUS_DW9714AF.o
+else
 mainaf-y  += common/dw9714af/DW9714AF.o
+endif
 mainaf-y  += common/dw9800waf/DW9800WAF.o
 mainaf-y  += common/dw9814af/DW9814AF.o
 mainaf-y  += common/dw9718af/DW9718AF.o
