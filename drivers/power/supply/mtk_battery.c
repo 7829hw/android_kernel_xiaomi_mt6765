@@ -2569,7 +2569,7 @@ int battery_update_routine(void *arg)
 	battery_update_psd(gm);
 	while (1) {
 		bm_err("%s\n", __func__);
-		wait_event(gm->wait_que, (gm->fg_update_flag > 0));
+		wait_event_idle(gm->wait_que, (gm->fg_update_flag > 0));
 		gm->fg_update_flag = 0;
 
 		fg_drv_update_hw_status(gm);
@@ -3120,7 +3120,7 @@ static int power_misc_routine_thread(void *arg)
 	struct shutdown_controller *sdd = &gm->sdc;
 
 	while (1) {
-		wait_event(sdd->wait_que, (sdd->timeout == true)
+		wait_event_idle(sdd->wait_que, (sdd->timeout == true)
 			|| (sdd->overheat == true));
 		if (sdd->timeout == true) {
 			sdd->timeout = false;
