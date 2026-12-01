@@ -17,6 +17,7 @@
 #include <linux/soc/mediatek/mtk_sip_svc.h>
 #include "mtk-scpsys.h"
 #ifdef CONFIG_MACH_MT6765
+#include <linux/fb.h>
 #include <linux/of_address.h>
 #include <mt-plat/mtk_devinfo.h>
 #include <mtk_spm.h>
@@ -102,6 +103,7 @@ struct dvfsrc_soc_data {
 	/* used when the ATF does not implement MTK_SIP_VCOREFS_CONTROL */
 	int (*legacy_probe)(struct mtk_dvfsrc *dvfsrc);
 	int (*legacy_spm_init)(struct mtk_dvfsrc *dvfsrc);
+	void (*legacy_post_init)(struct mtk_dvfsrc *dvfsrc);
 	struct dvfsrc_qos_data *qos_data;
 	u32 caps;
 	int (*get_target_level)(struct mtk_dvfsrc *dvfsrc);
@@ -1029,6 +1031,9 @@ static void mtk_dvfsrc_legacy_start(struct mtk_dvfsrc *dvfsrc)
 
 	mtk_dvfsrc_legacy_replay(dvfsrc);
 
+	if (dvfsrc->dvd->legacy_post_init)
+		dvfsrc->dvd->legacy_post_init(dvfsrc);
+
 	dev_info(dvfsrc->dev, "legacy SPM vcore DVFS init done\n");
 }
 
@@ -1480,6 +1485,8 @@ enum {
 #define MT6765_DVFSRC_EMI_MD2SPM0	0x30
 #define MT6765_DVFSRC_EMI_MD2SPM1	0x34
 #define MT6765_DVFSRC_EMI_MD2SPM2	0x38
+#define MT6765_DVFSRC_EMI_MD2SPM0_T	0x3c
+#define MT6765_DVFSRC_EMI_MD2SPM1_T	0x40
 
 #define MT6765_WDT_LATCH_CTL		0x44
 #define MT6765_WDT_LATCH_CTL_KEY	0x95000000
@@ -1774,6 +1781,66 @@ static int mt6765_legacy_spm_init(struct mtk_dvfsrc *dvfsrc)
 
 	return 0;
 }
+
+static struct mtk_dvfsrc *mt6765_fb_dvfsrc;
+
+/*
+ * With the screen off the modem EMI requests are routed to the lowest
+ * DVFSRC level, with the screen on to the levels of the init table. The
+ * values are the 4.9 dvfsrc_update_md_scenario() ones, which are the same
+ * for every MT6765 DRAM type.
+ */
+static int mt6765_dvfsrc_fb_notifier_call(struct notifier_block *nb,
+					  unsigned long event, void *data)
+{
+	struct mtk_dvfsrc *dvfsrc = READ_ONCE(mt6765_fb_dvfsrc);
+	struct fb_event *evdata = data;
+	unsigned long flags;
+	u32 md2spm0, md2spm1;
+
+	if (event != FB_EVENT_BLANK || !dvfsrc)
+		return NOTIFY_DONE;
+
+	switch (*(int *)evdata->data) {
+	case FB_BLANK_UNBLANK:
+		md2spm0 = 0x00000007;
+		md2spm1 = 0x00000038;
+		break;
+	case FB_BLANK_POWERDOWN:
+		md2spm0 = 0x0000003f;
+		md2spm1 = 0x00000000;
+		break;
+	default:
+		return NOTIFY_DONE;
+	}
+
+	spin_lock_irqsave(&force_req_lock, flags);
+	writel(md2spm0, dvfsrc->regs + MT6765_DVFSRC_EMI_MD2SPM0_T);
+	writel(md2spm1, dvfsrc->regs + MT6765_DVFSRC_EMI_MD2SPM1_T);
+	spin_unlock_irqrestore(&force_req_lock, flags);
+
+	dev_info(dvfsrc->dev, "MD2SPM0_T %#x MD2SPM1_T %#x\n",
+		 readl(dvfsrc->regs + MT6765_DVFSRC_EMI_MD2SPM0_T),
+		 readl(dvfsrc->regs + MT6765_DVFSRC_EMI_MD2SPM1_T));
+
+	return NOTIFY_OK;
+}
+
+static struct notifier_block mt6765_dvfsrc_fb_notifier = {
+	.notifier_call = mt6765_dvfsrc_fb_notifier_call,
+};
+
+/* registered only after the init table has set the screen on values */
+static void mt6765_legacy_post_init(struct mtk_dvfsrc *dvfsrc)
+{
+	int ret;
+
+	WRITE_ONCE(mt6765_fb_dvfsrc, dvfsrc);
+	ret = fb_register_client(&mt6765_dvfsrc_fb_notifier);
+	if (ret)
+		dev_warn(dvfsrc->dev, "cannot register the fb notifier: %d\n",
+			 ret);
+}
 #endif /* CONFIG_MACH_MT6765 */
 
 static const struct dvfsrc_soc_data mt6765_data = {
@@ -1784,6 +1851,7 @@ static const struct dvfsrc_soc_data mt6765_data = {
 #ifdef CONFIG_MACH_MT6765
 	.legacy_probe = mt6765_legacy_probe,
 	.legacy_spm_init = mt6765_legacy_spm_init,
+	.legacy_post_init = mt6765_legacy_post_init,
 #endif
 	.regs = mt6761_regs,
 	.caps = DVFSRC_CAP_V_OPP_INIT |
