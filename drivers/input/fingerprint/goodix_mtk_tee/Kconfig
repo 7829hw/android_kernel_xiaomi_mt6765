@@ -5,3 +5,15 @@ config FINGERPRINT_GOODIX_MTK_TEE
 	  sensor driver for MTK.
 
 	  If unsure, say N.
+
+config FINGERPRINT_GOODIX_MTK_TEE_TEEI_TA
+	bool "Select the Goodix TA for the Microtrust fingerprint channel"
+	depends on FINGERPRINT_GOODIX_MTK_TEE=y && MICROTRUST_TZ_DRIVER=y
+	help
+	  The Microtrust TEE driver sends the fingerprint commands of the
+	  HAL (/dev/teei_fp) to the trusted application named by uuid_fp,
+	  which defaults to the FPC TA. Say Y on boards with the Goodix TA
+	  of the Microtrust firmware (Xiaomi Redmi 6) so that a bound Goodix
+	  sensor switches it to the Goodix TA.
+
+	  If unsure, say N.

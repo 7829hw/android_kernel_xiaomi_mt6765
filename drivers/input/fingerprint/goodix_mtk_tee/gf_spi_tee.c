@@ -62,6 +62,21 @@
 #include  <linux/regulator/consumer.h>
 #include <linux/version.h>
 
+#ifdef CONFIG_FINGERPRINT_GOODIX_MTK_TEE_TEEI_TA
+#include "tee_client_api.h"
+#include "teei_fp.h"
+
+/*
+ * Microtrust TEE fingerprint channel: /dev/teei_fp sends the commands of
+ * the HAL to the TA named by uuid_fp, and teei_daemon reads the same
+ * UUID back through tz_vfs to know which TA to load. It defaults to the
+ * FPC TA (7778c03f-...), so select the Goodix one (8888c03f-...) once the
+ * sensor is bound, as the 4.9 driver of the same boards did.
+ */
+static const struct TEEC_UUID gf_teei_ta_uuid = { 0x8888c03f, 0xc30c, 0x4dd0,
+	{ 0xa3, 0x19, 0xea, 0x29, 0x64, 0x3d, 0x4d, 0x4b } };
+#endif
+
 /**************************defination******************************/
 #define GF_DEV_NAME "goodix_fp"
 #define GF_DEV_MAJOR 0	/* assigned */
@@ -1394,6 +1409,11 @@ static int gf_probe(struct spi_device *spi)
 
 	// set flag if probe successfully including reading hw id.
 	gf_dev->init = true;
+
+#ifdef CONFIG_FINGERPRINT_GOODIX_MTK_TEE_TEEI_TA
+	memcpy(&uuid_fp, &gf_teei_ta_uuid, sizeof(uuid_fp));
+	pr_info("goodix: microtrust fingerprint TA set to the Goodix TA\n");
+#endif
 
 	FUNC_EXIT();
 
