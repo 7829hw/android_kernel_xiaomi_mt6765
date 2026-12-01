@@ -281,7 +281,7 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 	if (IS_ERR(gf_dev->pins_reset_high)) {
 		ret = PTR_ERR(gf_dev->pins_reset_high);
 		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl reset_high\n", __func__);
-		return ret;
+		goto err_pinctrl;
 	}
 	gf_dev->pins_reset_low = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "fingerprint_reset_low");
 	if (IS_ERR(gf_dev->pins_reset_low))
@@ -289,7 +289,7 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 	if (IS_ERR(gf_dev->pins_reset_low)) {
 		ret = PTR_ERR(gf_dev->pins_reset_low);
 		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl reset_low\n", __func__);
-		return ret;
+		goto err_pinctrl;
 	}
 
 	/* The "default" state, if any, sets up the interrupt pin. */
@@ -299,6 +299,11 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 
 	gf_debug(DEBUG_LOG, "%s success\n", __func__);
 	return 0;
+err_pinctrl:
+	/* Never hand an error pointer to pinctrl_select_state() later. */
+	gf_dev->pins_reset_high = NULL;
+	gf_dev->pins_reset_low = NULL;
+	return ret;
 err_pwr:
 	if (!IS_ERR_OR_NULL(gf_dev->pwr_supply))
 	{
@@ -329,6 +334,8 @@ static int gf_hw_power_enable(struct gf_device *gf_dev, u8 onoff)
 //		hwPowerOn(MT6331_POWER_LDO_VIBR, VOL_2800, "fingerprint");
 		enable = 0;
 		#ifdef CONFIG_OF
+		if (!gf_dev->pins_reset_low || !gf_dev->pins_reset_high)
+			return rc;
 		rc = pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_reset_low);
 		if (0 != rc) {
 			gf_debug(ERR_LOG, "%s, pinctrl_select_state failed:pins_reset_low.\n", __func__);
@@ -393,21 +400,29 @@ static void gf_irq_gpio_cfg(struct gf_device *gf_dev)
 	int gpio;
 
 	node = of_find_compatible_node(NULL, NULL, "mediatek,fingerprint-goodix");
+	if (!node) {
+		gf_debug(ERR_LOG, "%s device node is null\n", __func__);
+		return;
+	}
 
 	gpio = of_get_named_gpio(node, "int-gpios", 0);
-
-	if (node) {
-		//gpio_direction_input(gpio);
-
-		//gf_dev->irq = irq_of_parse_and_map(node, 0);
-		gf_dev->irq = gpio_to_irq(gpio);
-		gf_debug(INFO_LOG, "requested gpio=%d irq=%d\n", gpio, gf_dev->irq);
-#ifndef CONFIG_MTK_EIC
-		irq_set_irq_wake(gf_dev->irq, 1);
-#else
-		enable_irq_wake(gf_dev->irq);
-#endif
+	of_node_put(node);
+	if (!gpio_is_valid(gpio)) {
+		gf_debug(ERR_LOG, "%s no valid int-gpios (%d)\n", __func__, gpio);
+		return;
 	}
+
+	gf_dev->irq = gpio_to_irq(gpio);
+	gf_debug(INFO_LOG, "requested gpio=%d irq=%d\n", gpio, gf_dev->irq);
+	if (gf_dev->irq < 0) {
+		gf_dev->irq = 0;
+		return;
+	}
+#ifndef CONFIG_MTK_EIC
+	irq_set_irq_wake(gf_dev->irq, 1);
+#else
+	enable_irq_wake(gf_dev->irq);
+#endif
 #endif
 }
 
@@ -415,6 +430,8 @@ static void gf_irq_gpio_cfg(struct gf_device *gf_dev)
 static void gf_hw_reset(struct gf_device *gf_dev, u8 delay)
 {
 #ifdef CONFIG_OF
+	if (!gf_dev->pins_reset_low || !gf_dev->pins_reset_high)
+		return;
 	pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_reset_low);
 	mdelay(15);
 	pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_reset_high);
@@ -700,12 +717,19 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			break;
 		}
 		gf_irq_gpio_cfg(gf_dev);
+		if (!gf_dev->irq) {
+			gf_debug(ERR_LOG, "%s no interrupt for the sensor\n", __func__);
+			retval = -ENODEV;
+			break;
+		}
 		retval = request_threaded_irq(gf_dev->irq, NULL, gf_irq,
 				IRQF_TRIGGER_RISING | IRQF_ONESHOT, "goodix_fp_irq", gf_dev);
-		if (!retval)
-			gf_debug(INFO_LOG, "%s irq thread request success!\n", __func__);
-		else
+		if (retval) {
 			gf_debug(ERR_LOG, "%s irq thread request failed, retval=%d\n", __func__, retval);
+			gf_dev->irq = 0;
+			break;
+		}
+		gf_debug(INFO_LOG, "%s irq thread request success!\n", __func__);
 
 		gf_dev->irq_count = 1;
 		gf_disable_irq(gf_dev);
