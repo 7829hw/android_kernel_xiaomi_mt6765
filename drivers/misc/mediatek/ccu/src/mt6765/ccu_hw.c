@@ -1471,6 +1471,16 @@ void ccu_get_sensor_name(char **sensor_name)
 	}
 }
 
+int ccu_read_info_reg(int regNo)
+{
+	if (regNo < 0 || regNo > 32) {
+		LOG_ERR("Invalid regNo : %d\n", regNo);
+		return 0;
+	}
+
+	return readl((void __iomem *)(uintptr_t)(ccu_base + 0x60 + regNo * 4));
+}
+
 void ccu_print_reg(uint32_t *Reg)
 {
 	int i;
