@@ -183,6 +183,10 @@ static int kpd_gpio_init(struct device *dev)
 	struct pinctrl *keypad_pinctrl;
 	struct pinctrl_state *kpd_default;
 
+	/* Boards whose keypad pins come up in their KP function */
+	if (!of_find_property(dev->of_node, "pinctrl-names", NULL))
+		return 0;
+
 	keypad_pinctrl = devm_pinctrl_get(dev);
 	if (IS_ERR(keypad_pinctrl)) {
 		pr_debug("Cannot find keypad_pinctrl!\n");
