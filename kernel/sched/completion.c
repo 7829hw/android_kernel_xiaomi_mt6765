@@ -246,6 +246,28 @@ int __sched wait_for_completion_killable(struct completion *x)
 EXPORT_SYMBOL(wait_for_completion_killable);
 
 /**
+ * wait_for_completion_state: - waits for completion of a task
+ * @x:  holds the state of this particular completion
+ * @state: task state to sleep in, e.g. TASK_IDLE
+ *
+ * This waits to be signaled for completion of a specific task, sleeping in
+ * @state. With TASK_IDLE the wait is uninterruptible like
+ * wait_for_completion() but does not count toward the load average.
+ *
+ * Return: -ERESTARTSYS if interrupted (only possible when @state allows
+ * signals), 0 if completed.
+ */
+int __sched wait_for_completion_state(struct completion *x, unsigned int state)
+{
+	long t = wait_for_common(x, MAX_SCHEDULE_TIMEOUT, state);
+
+	if (t == -ERESTARTSYS)
+		return t;
+	return 0;
+}
+EXPORT_SYMBOL(wait_for_completion_state);
+
+/**
  * wait_for_completion_killable_timeout: - waits for completion of a task (w/(to,killable))
  * @x:  holds the state of this particular completion
  * @timeout:  timeout value in jiffies
