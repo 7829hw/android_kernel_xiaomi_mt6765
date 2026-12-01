@@ -779,7 +779,7 @@ static long ccu_ioctl(struct file *flip, unsigned int cmd, unsigned long arg)
 		}
 	case CCU_IOCTL_GET_I2C_DMA_BUF_ADDR:
 		{
-			uint32_t addr[4];
+			uint32_t addr[4] = {0};
 
 			ret = ccu_get_i2c_dma_buf_addr(&addr[0], &addr[1],
 				&addr[2], &addr[3]);

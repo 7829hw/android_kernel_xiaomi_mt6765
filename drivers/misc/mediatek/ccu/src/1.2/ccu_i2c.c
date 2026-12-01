@@ -65,13 +65,20 @@ static const struct i2c_device_id ccu_i2c_4_ids[] = {
 
 
 #ifdef CONFIG_OF
+/*
+ * Xiaomi board overlays (the cereus odmdtbo) name the CCU hardware-trigger
+ * placeholders after the sensor role instead of the bus number:
+ * ccu_sensor_i2c_main_hw@10 on i2c2 and ccu_sensor_i2c_sub_hw@11 on i2c4.
+ */
 static const struct of_device_id ccu_i2c_2_driver_of_ids[] = {
 	{.compatible = "mediatek,ccu_sensor_i2c_2_hw",},
+	{.compatible = "mediatek,ccu_sensor_i2c_main_hw",},
 	{}
 };
 
 static const struct of_device_id ccu_i2c_4_driver_of_ids[] = {
 	{.compatible = "mediatek,ccu_sensor_i2c_4_hw",},
+	{.compatible = "mediatek,ccu_sensor_i2c_sub_hw",},
 	{}
 };
 #endif
