@@ -250,8 +250,8 @@ static struct SENSOR_WINSIZE_INFO_STRUCT imgsensor_winsize_info[7] = {
 };
 
 static struct SET_PD_BLOCK_INFO_T imgsensor_pd_info = {
-	 .i4OffsetX = 0,
-	 .i4OffsetY = 0,
+	 .i4OffsetX = 8,
+	 .i4OffsetY = 8,
 	 .i4PitchX = 32,
 	 .i4PitchY = 32,
 	 .i4PairNum = 8,
@@ -259,14 +259,20 @@ static struct SET_PD_BLOCK_INFO_T imgsensor_pd_info = {
 	 .i4SubBlkH = 8,
 	 .i4BlockNumX = 128,
 	 .i4BlockNumY = 96,
-	 .i4PosL = {{14, 6}, {30, 6}, {6, 10}, {22, 10},
-			{14, 22}, {30, 22}, {6, 26}, {22, 26} },
-	 .i4PosR = {{14, 2}, {30, 2}, {6, 14}, {22, 14},
-			{14, 18}, {30, 18}, {6, 30}, {22, 30} },
+	 .i4PosL = {{22, 14}, {38, 14}, {14, 18}, {30, 18},
+			{22, 30}, {38, 30}, {14, 34}, {30, 34} },
+	 .i4PosR = {{22, 10}, {38, 10}, {14, 22}, {30, 22},
+			{22, 26}, {38, 26}, {14, 38}, {30, 38} },
 	 .iMirrorFlip = 0,
-	 /* No PD crop offsets, as in the Android 9 driver */
-	 .i4Crop = { {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
-		     {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0} },
+	 /*
+	  * i4OffsetX/Y and i4PosL/R are in full-array (4112x3088) coordinates.
+	  * i4Crop[scenario] is the start of that scenario's output window in
+	  * the full array, x0_offset + (x1_offset + x2_tg_offset) * w0_size /
+	  * scale_w (likewise for y), which is (8, 8) for every mode in
+	  * imgsensor_winsize_info.  The HAL checks it against that formula.
+	  */
+	 .i4Crop = { {8, 8}, {8, 8}, {8, 8}, {8, 8}, {8, 8},
+		     {8, 8}, {8, 8}, {0, 0}, {0, 0}, {0, 0} },
 };
 
 /* Module EEPROM (0x1BF6 bytes) of the OFILM module, vendor id 0x07 at 0x01 */
