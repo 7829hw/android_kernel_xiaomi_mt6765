@@ -138,6 +138,24 @@
 };
 
 /*
+ * Goodix fingerprint sensor on spi1, interrupt on GPIO10, reset on
+ * GPIO173. The odmdtbo overlay of the stock firmware adds spi1/goodix@0
+ * and the "default", "reset_high" and "reset_low" pin states to this
+ * node; the base adds what goodix_mtk_tee needs on top of that. The
+ * sensor is powered from the MT6370 LDO at 2.8 V, which the 4.9 driver
+ * switched on by its regulator name "irtx_ldo" at probe and never off;
+ * keep it on across GF_IOC_DISABLE_POWER as well.
+ */
+&goodix_fp {
+	compatible = "mediatek,fingerprint-goodix", "mediatek,goodix-fp";
+	int-gpios = <&pio 10 0>;
+	rgltr-ctrl-support;
+	fp,vdd-supply = <&mt6370_ldo>;
+	fp,voltage-range = <2800000 2800000>;
+	fp,vdd-always-on;
+};
+
+/*
  * Run the SPM vcore DVFS firmware with vcore fixed: the eMMC is only
  * tuned for the default vcore.
  */
