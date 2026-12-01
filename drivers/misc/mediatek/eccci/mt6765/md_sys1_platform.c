@@ -30,7 +30,7 @@
 
 //#include "include/pmic_api_buck.h"
 //#include <mt-plat/upmu_common.h>
-//#include <mtk_spm_sleep.h>
+#include <mtk_spm_sleep.h>
 //#include <linux/pm_qos.h>
 #include <linux/soc/mediatek/mtk-pm-qos.h>
 
@@ -324,7 +324,7 @@ static void md_cd_lock_cldma_clock_src(int locked)
 
 static void md_cd_lock_modem_clock_src(int locked)
 {
-	//spm_ap_mdsrc_req(locked);
+	spm_ap_mdsrc_req(locked);
 }
 
 static void md_cd_dump_md_bootup_status(struct ccci_modem *md)
