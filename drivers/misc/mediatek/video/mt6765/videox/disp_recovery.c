@@ -593,6 +593,15 @@ done:
 	return ret;
 }
 
+/* msleep() without contributing to the load average */
+static void disp_check_msleep_idle(unsigned int msecs)
+{
+	unsigned long timeout = msecs_to_jiffies(msecs) + 1;
+
+	while (timeout)
+		timeout = schedule_timeout_idle(timeout);
+}
+
 static int primary_display_check_recovery_worker_kthread(void *data)
 {
 	struct sched_param param = {.sched_priority = 87 };
@@ -605,7 +614,7 @@ static int primary_display_check_recovery_worker_kthread(void *data)
 	sched_setscheduler(current, SCHED_RR, &param);
 
 	while (1) {
-		msleep(2000); /* 2s */
+		disp_check_msleep_idle(2000); /* 2s */
 		ret = wait_event_interruptible(_check_task_wq,
 			atomic_read(&_check_task_wakeup));
 		if (ret < 0) {
