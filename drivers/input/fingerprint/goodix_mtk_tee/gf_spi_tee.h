@@ -216,6 +216,8 @@ struct gf_device {
 	unsigned int  rgltr_ctrl_support; //whether regulator control is supported
 	struct regulator *pwr_supply;
 	int pwr_voltage_range[2];
+	bool vdd_enabled;	/* pwr_supply enabled by this driver */
+	bool vdd_always_on;	/* never cut pwr_supply on GF_IOC_DISABLE_POWER */
 	u8  need_update;
 	bool init;
 

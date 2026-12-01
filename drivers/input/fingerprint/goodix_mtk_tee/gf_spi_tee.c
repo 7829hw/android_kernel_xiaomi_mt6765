@@ -251,6 +251,7 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 		goto err_pinctrl;
 	}
 
+	gf_dev->vdd_always_on = of_property_read_bool(node, "fp,vdd-always-on");
 	gf_dev->rgltr_ctrl_support = of_property_read_bool(node, "rgltr-ctrl-support");
 	if (!gf_dev->rgltr_ctrl_support)
 		pr_err("goodix: No regulator control parameter defined\n");
@@ -333,11 +334,13 @@ static int gf_hw_power_enable(struct gf_device *gf_dev, u8 onoff)
 
 	if (onoff && enable) {
 		gf_debug(INFO_LOG, "%s, enable\n", __func__);
-		if(gf_dev->rgltr_ctrl_support && !IS_ERR_OR_NULL(gf_dev->pwr_supply)) {
+		if (gf_dev->rgltr_ctrl_support && !IS_ERR_OR_NULL(gf_dev->pwr_supply) &&
+		    !gf_dev->vdd_enabled) {
 			rc = regulator_enable(gf_dev->pwr_supply);
 			pr_warn("goodix:  %s : enable  pwr_supply return %d \n", __func__, rc);
 			if (rc)
 				return rc;
+			gf_dev->vdd_enabled = true;
 		}
 		if (gpio_is_valid(gf_dev->pwr_gpio)) {
 			gpio_direction_output(gf_dev->pwr_gpio, 1);
@@ -360,10 +363,20 @@ static int gf_hw_power_enable(struct gf_device *gf_dev, u8 onoff)
 		}
 		#endif
 	}
+	else if (!onoff && !enable && gf_dev->vdd_always_on) {
+		/*
+		 * Keep the sensor powered and configured, so that it can still
+		 * wake the system; the next power-up only resets it.
+		 */
+		gf_debug(INFO_LOG, "%s, keeping the sensor powered\n", __func__);
+		enable = 1;
+	}
 	else if (!onoff && !enable) {
-		if (gf_dev->rgltr_ctrl_support  && !IS_ERR_OR_NULL(gf_dev->pwr_supply)) {
+		if (gf_dev->vdd_enabled) {
 			rc = regulator_disable(gf_dev->pwr_supply);
 			pr_warn(" goodix: %s : disable  pwr_supply return %d \n", __func__, rc);
+			if (!rc)
+				gf_dev->vdd_enabled = false;
 		}
 		if (gpio_is_valid(gf_dev->pwr_gpio)) {
 			gpio_direction_output(gf_dev->pwr_gpio, 0);
@@ -1484,6 +1497,8 @@ static int gf_remove(struct spi_device *spi)
 	}
 	if (gf_dev->rgltr_ctrl_support && !IS_ERR_OR_NULL(gf_dev->pwr_supply))
 	{
+		if (gf_dev->vdd_enabled)
+			regulator_disable(gf_dev->pwr_supply);
 		pr_info(" goodix: %s : devm_regulator_put \n", __func__);
 		regulator_put(gf_dev->pwr_supply);
 		gf_dev->pwr_supply= NULL;
