@@ -7,11 +7,34 @@
 #include "eeprom_i2c_common_driver.h"
 #include "eeprom_i2c_custom_driver.h"
 #include "kd_imgsensor.h"
+#if defined(CACTUS_S5K5E8YX_OFILM_MIPI_RAW) || defined(CEREUS_S5K5E8YXAUX_MIPI_RAW)
+/*
+ * The module data of the cereus S5K5E8YX front and depth modules is in
+ * the sensor OTP, which only the sensor driver can read: it does so during
+ * the sensor search and registers the data with imgSensorSetEepromData(),
+ * from which CAM_CALIOC_G_READ is served. These modules have no EEPROM, so
+ * when no data was registered, fail the read instead of reading sensor
+ * registers at 0x5a (the sensor's own address, which the Android 9 list
+ * gave) or an EEPROM at 0xa2 (the generic S5K5E8YX entry below).
+ */
+static unsigned int cereus_otp_only_read(struct i2c_client *client,
+	unsigned int addr, unsigned char *data, unsigned int size)
+{
+	return 0;
+}
+#endif
 #ifdef MOT_TONGA_S5K4H7_MIPI_RAW
 extern unsigned int mot_s5k4h7_read_region(struct i2c_client *client, unsigned int addr,
 			unsigned char *data, unsigned int size);
 #endif
 struct stCAM_CAL_LIST_STRUCT g_camCalList[] = {
+	/* Xiaomi Redmi 6 (cereus); before the generic S5K5E8YX entries */
+#if defined(CACTUS_S5K5E8YX_OFILM_MIPI_RAW)
+	{CACTUS_S5K5E8YX_OFILM_SENSOR_ID, 0x5a, cereus_otp_only_read},
+#endif
+#if defined(CEREUS_S5K5E8YXAUX_MIPI_RAW)
+	{CEREUS_S5K5E8YXAUX_SENSOR_ID, 0x5a, cereus_otp_only_read},
+#endif
 	/*Below is commom sensor */
 	{MOT_TONGA_S5KJN1SQ_SENSOR_ID, 0xA0, Common_read_region, MAX_EEPROM_SIZE_16K},
 #ifdef MOT_TONGA_S5K4H7_MIPI_RAW
