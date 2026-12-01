@@ -454,15 +454,8 @@ static void gf_irq_gpio_cfg(struct gf_device *gf_dev)
 
 	gf_dev->irq = gpio_to_irq(gpio);
 	gf_debug(INFO_LOG, "requested gpio=%d irq=%d\n", gpio, gf_dev->irq);
-	if (gf_dev->irq < 0) {
+	if (gf_dev->irq < 0)
 		gf_dev->irq = 0;
-		return;
-	}
-#ifndef CONFIG_MTK_EIC
-	irq_set_irq_wake(gf_dev->irq, 1);
-#else
-	enable_irq_wake(gf_dev->irq);
-#endif
 #endif
 }
 
@@ -770,6 +763,7 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			break;
 		}
 		gf_debug(INFO_LOG, "%s irq thread request success!\n", __func__);
+		enable_irq_wake(gf_dev->irq);
 
 		gf_dev->irq_count = 1;
 		gf_disable_irq(gf_dev);
@@ -808,6 +802,7 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		gf_debug(INFO_LOG, "%s: GF_IOC_EXIT ======\n", __func__);
 		gf_disable_irq(gf_dev);
 		if (gf_dev->irq) {
+			disable_irq_wake(gf_dev->irq);
 			free_irq(gf_dev->irq, gf_dev);
 			gf_dev->irq_count = 0;
 			gf_dev->irq = 0;
@@ -1465,6 +1460,7 @@ static int gf_remove(struct spi_device *spi)
 
 	/* make sure ops on existing fds can abort cleanly */
 	if (gf_dev->irq) {
+		disable_irq_wake(gf_dev->irq);
 		free_irq(gf_dev->irq, gf_dev);
 		gf_dev->irq_count = 0;
 		gf_dev->irq = 0;
