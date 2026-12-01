@@ -30,7 +30,6 @@
 #include <asm/arch_timer.h>
 
 /* IRQ log print kthread */
-static struct task_struct *disp_irq_log_task;
 static wait_queue_head_t disp_irq_log_wq;
 static int disp_irq_log_module;
 static int disp_irq_rdma_underflow;
@@ -514,7 +513,7 @@ static void disp_irq_rdma_underflow_aee_trigger(void)
 
 }
 
-static int disp_irq_log_kthread_func(void *data)
+static int __maybe_unused disp_irq_log_kthread_func(void *data)
 {
 	unsigned int i = 0;
 
@@ -544,13 +543,13 @@ int disp_init_irq(void)
 	irq_init = 1;
 	DDPMSG("disp_init_irq\n");
 
-	/* create irq log thread */
 	init_waitqueue_head(&disp_irq_log_wq);
-	disp_irq_log_task = kthread_create(disp_irq_log_kthread_func,
-		NULL, "ddp_irq_log_kthread");
-	if (IS_ERR(disp_irq_log_task))
-		DDPERR(" can not create disp_irq_log_task kthread\n");
-
-	/* wake_up_process(disp_irq_log_task); */
+	/*
+	 * The irq log thread used to be created here but never woken
+	 * (its wake_up_process() is commented out), so it sat forever in
+	 * TASK_UNINTERRUPTIBLE inside kthread() and inflated the load average
+	 * without ever running disp_irq_log_kthread_func(). Do not create it
+	 * at all; nothing else references the task.
+	 */
 	return 0;
 }
