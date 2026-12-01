@@ -97,7 +97,7 @@
 						/* 3: 8 steps/16us */
 			ldo_vrc_lt = <1>;	/* 0: disable, 1: 10us */
 						/* 2: 20us, 3: 40us */
-			mt6370_ldo {
+			mt6370_ldo: mt6370_ldo {
 				/* change name by yourself */
 				regulator-name = "irtx_ldo";
 				regulator-min-microvolt = <1600000>;
