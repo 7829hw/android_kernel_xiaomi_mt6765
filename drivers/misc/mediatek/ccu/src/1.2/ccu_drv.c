@@ -868,6 +868,10 @@ static long ccu_ioctl(struct file *flip, unsigned int cmd, unsigned long arg)
 		break;
 	}
 
+	case CCU_READ_REGISTER:
+		ret = ccu_read_info_reg((int)arg);
+		break;
+
 	case CCU_IOCTL_PRINT_REG:
 	{
 		uint32_t *Reg;

@@ -192,6 +192,8 @@ void ccu_get_sensor_i2c_info(struct ccu_i2c_info *sensor_info);
 
 void ccu_get_sensor_name(char **sensor_name);
 
+int ccu_read_info_reg(int regNo);
+
 void ccu_print_reg(uint32_t *Reg);
 
 void ccu_print_sram_log(char *sram_log);
