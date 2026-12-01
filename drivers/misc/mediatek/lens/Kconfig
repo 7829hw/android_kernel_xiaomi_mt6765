@@ -154,6 +154,17 @@ config MTK_LENS_DW9714A_SUPPORT
 	  lens driver for the camera sensor module
 	  Set as y if the driver is used in this project
 
+config MTK_LENS_CEREUS_DW9714AF
+	bool "Redmi 6 (cereus) DW9714 OFILM module as the main DW9714AF"
+	depends on MTK_LENS
+	help
+	  Serve the main lens name "DW9714AF" with the driver for the DW9714
+	  of the Redmi 6 (cereus) OFILM main camera module instead of the
+	  generic MediaTek DW9714AF driver. The module needs a different
+	  init and timing sequence and is parked in steps on release.
+
+	  Say Y only for cereus. The sub lens list is not affected.
+
 config MTK_LENS_DW9814AF_SUPPORT
 	tristate "DW9814AF Lens Driver"
         depends on MTK_LENS
