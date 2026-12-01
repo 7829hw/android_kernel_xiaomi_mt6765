@@ -962,6 +962,42 @@ static void dvfsrc_init_settings(struct mtk_dvfsrc *dvfsrc)
 		writel(setting[i].val, dvfsrc->regs + setting[i].offset);
 }
 
+static void dvfsrc_qos_replay(struct notifier_block *nb, unsigned int class)
+{
+	nb->notifier_call(nb, mtk_pm_qos_request(class), NULL);
+}
+
+/*
+ * Requests added before probe registered the pm_qos notifiers never reached
+ * the request registers, and the LP4 init table clears the SCP vcore request
+ * in DVFSRC_VCORE_REQUEST. Apply the current value of each class again once
+ * DVFSRC runs, as dvfsrc_restore() did on the 4.9 kernel.
+ */
+static void mtk_dvfsrc_legacy_replay(struct mtk_dvfsrc *dvfsrc)
+{
+	struct dvfsrc_qos_data *qos = dvfsrc->dvd->qos_data;
+
+	if (!HAS_CAP(dvfsrc->dvd->caps, DVFSRC_CAP_MTKQOS))
+		return;
+
+	dvfsrc_qos_replay(&qos->pm_qos_bw_notify,
+			  MTK_PM_QOS_MEMORY_BANDWIDTH);
+	dvfsrc_qos_replay(&qos->pm_qos_ext_bw_notify,
+			  MTK_PM_QOS_MEMORY_EXT_BANDWIDTH);
+	dvfsrc_qos_replay(&qos->pm_qos_hrtbw_notify,
+			  MTK_PM_QOS_HRT_BANDWIDTH);
+	dvfsrc_qos_replay(&qos->pm_qos_ddr_notify, MTK_PM_QOS_DDR_OPP);
+	dvfsrc_qos_replay(&qos->pm_qos_vcore_notify, MTK_PM_QOS_VCORE_OPP);
+	dvfsrc_qos_replay(&qos->pm_qos_scp_notify,
+			  MTK_PM_QOS_SCP_VCORE_REQUEST);
+
+	dev_info(dvfsrc->dev,
+		 "requests replayed: SW_REQ %#x SW_BW %#x VCORE_REQUEST %#x\n",
+		 dvfsrc_read(dvfsrc, DVFSRC_SW_REQ),
+		 dvfsrc_read(dvfsrc, DVFSRC_SW_BW),
+		 dvfsrc_read(dvfsrc, DVFSRC_VCORE_REQUEST));
+}
+
 /*
  * Bring up vcore DVFS in the order the SPM firmware expects: vcore table and
  * SPM vcore DVFS firmware first, then the DVFSRC registers, which enable
@@ -986,6 +1022,8 @@ static void mtk_dvfsrc_legacy_start(struct mtk_dvfsrc *dvfsrc)
 
 	if (!dvfsrc->legacy_dvfs_off)
 		WRITE_ONCE(dvfsrc->legacy_active, true);
+
+	mtk_dvfsrc_legacy_replay(dvfsrc);
 
 	dev_info(dvfsrc->dev, "legacy SPM vcore DVFS init done\n");
 }
