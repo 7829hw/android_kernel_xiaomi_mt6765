@@ -20,6 +20,10 @@
 #include <linux/of_address.h>
 #include <mt-plat/mtk_devinfo.h>
 #include <mtk_spm.h>
+#if IS_BUILTIN(CONFIG_MTK_TINYSYS_SSPM_SUPPORT)
+#include <linux/kthread.h>
+#include <sspm_ipi.h>
+#endif
 #endif
 #include <linux/regulator/consumer.h>
 #ifdef CONFIG_MTK_AEE_FEATURE
@@ -1582,6 +1586,145 @@ static void mt6765_rgu_enable_dvfsrc(struct mtk_dvfsrc *dvfsrc)
 	iounmap(base);
 }
 
+#if IS_BUILTIN(CONFIG_MTK_TINYSYS_SSPM_SUPPORT)
+#if IS_BUILTIN(CONFIG_MTK_DRAMC)
+int dram_steps_freq(unsigned int step);	/* dramc/mt6765/mtk_dramc.c */
+#else
+static inline int dram_steps_freq(unsigned int step) { return 0; }
+#endif
+
+/* QoS commands of the Android P SSPM firmware, as the 4.9 kernel sent them */
+enum {
+	MT6765_QOS_IPI_QOS_ENABLE,
+	MT6765_QOS_IPI_OPP_TABLE,
+	MT6765_QOS_IPI_VCORE_OPP,
+	MT6765_QOS_IPI_DDR_OPP,
+	MT6765_QOS_IPI_ERROR_HANDLER,
+};
+
+#define MT6765_NUM_DVFS_OPP		16
+#define MT6765_QOS_OPP_UNREQ		16
+
+/*
+ * vcore opp (0 = 800 mV) and DDR opp (0 = fastest) of each vcore DVFS opp,
+ * highest first. This is the 4.9 table for every MT6765 DRAM type; it is
+ * dvfsrc_opp_mt6765_0 in reverse, except that opp 0 is left unrequested.
+ */
+static const u8 mt6765_dvfs_vcore_opp[MT6765_NUM_DVFS_OPP] = {
+	MT6765_QOS_OPP_UNREQ, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 3,
+};
+
+static const u8 mt6765_dvfs_ddr_opp[MT6765_NUM_DVFS_OPP] = {
+	MT6765_QOS_OPP_UNREQ, 0, 0, 1, 0, 1, 0, 1, 1, 1, 2, 1, 2, 2, 2, 2,
+};
+
+static u32 mt6765_qos_recv_data[4];
+static struct ipi_action mt6765_qos_recv = {
+	.data = mt6765_qos_recv_data,
+};
+
+/* answer the QoS requests of the SSPM, as 4.9 qos_recv_thread() did */
+static int mt6765_qos_recv_thread(void *arg)
+{
+	unsigned int ack;
+
+	for (;;) {
+		sspm_ipi_recv_wait(IPI_ID_QOS);
+
+		if (mt6765_qos_recv_data[0] != MT6765_QOS_IPI_ERROR_HANDLER) {
+			pr_info_ratelimited("mtk-dvfsrc: SSPM QoS command %u\n",
+					    mt6765_qos_recv_data[0]);
+			continue;
+		}
+
+		pr_debug("mtk-dvfsrc: SSPM QoS error master %u emi %u predict %u\n",
+			 mt6765_qos_recv_data[1], mt6765_qos_recv_data[2],
+			 mt6765_qos_recv_data[3]);
+		ack = 0;
+		sspm_ipi_send_ack(IPI_ID_QOS, &ack);
+	}
+
+	return 0;
+}
+
+/* returns the IPI status; the SSPM answer goes to *ack */
+static int mt6765_qos_ipi(u32 *data, int slot, int *ack)
+{
+	*ack = 0;
+
+	return sspm_ipi_send_sync(IPI_ID_QOS, IPI_OPT_POLLING, data, slot,
+				  ack, 1);
+}
+
+/*
+ * Give the SSPM the vcore DVFS opp table and enable its QoS (bandwidth
+ * prediction) service. The 4.9 kernel sent the table when DVFSRC probed and
+ * QOS_ENABLE right before it started the SPM vcore DVFS firmware; qos-v61
+ * on 4.19 sends neither, and the SiP based dvfsrc-up driver that does
+ * cannot probe on this firmware.
+ */
+static void mt6765_sspm_qos_init(struct mtk_dvfsrc *dvfsrc, int dvfsrc_en)
+{
+	struct task_struct *task;
+	u32 d[4];
+	int i, ret, ack, fail = 0;
+
+	ret = sspm_ipi_recv_registration(IPI_ID_QOS, &mt6765_qos_recv);
+	if (ret) {
+		dev_warn(dvfsrc->dev, "SSPM QoS receive pin: %d\n", ret);
+		return;
+	}
+	task = kthread_run(mt6765_qos_recv_thread, NULL, "dvfsrc_qos_recv");
+	if (IS_ERR(task)) {
+		sspm_ipi_recv_unregistration(IPI_ID_QOS);
+		dev_warn(dvfsrc->dev, "SSPM QoS receive thread: %ld\n",
+			 PTR_ERR(task));
+		return;
+	}
+
+	for (i = 0; i < MT6765_NUM_DVFS_OPP; i++) {
+		d[0] = MT6765_QOS_IPI_VCORE_OPP;
+		d[1] = i;
+		d[2] = mt6765_dvfs_vcore_opp[i];
+		fail += !!mt6765_qos_ipi(d, 3, &ack);
+
+		d[0] = MT6765_QOS_IPI_DDR_OPP;
+		d[1] = i;
+		d[2] = mt6765_dvfs_ddr_opp[i];
+		fail += !!mt6765_qos_ipi(d, 3, &ack);
+	}
+
+	for (i = 0; i < MT6765_NUM_DVFS_OPP; i++) {
+		u8 v = mt6765_dvfs_vcore_opp[i];
+		u8 m = mt6765_dvfs_ddr_opp[i];
+		int mhz = 0;
+
+		d[0] = MT6765_QOS_IPI_OPP_TABLE;
+		d[1] = i;
+		d[2] = 0;
+		d[3] = 0;
+		if (v != MT6765_QOS_OPP_UNREQ && m != MT6765_QOS_OPP_UNREQ) {
+			mhz = dram_steps_freq(m);
+			d[2] = mt6765_vopp_uv[MT6765_NUM_VOPP - 1 - v];
+			d[3] = mhz > 0 ? mhz * 1000 : 0;
+		}
+		fail += !!mt6765_qos_ipi(d, 4, &ack);
+	}
+
+	d[0] = MT6765_QOS_IPI_QOS_ENABLE;
+	d[1] = dvfsrc_en;
+	ret = mt6765_qos_ipi(d, 2, &ack);
+
+	dev_info(dvfsrc->dev,
+		 "SSPM QoS enable %d: ipi %d ack %d, opp table failures %d, DDR %d MHz\n",
+		 dvfsrc_en, ret, ack, fail, dram_steps_freq(0));
+}
+#else
+static void mt6765_sspm_qos_init(struct mtk_dvfsrc *dvfsrc, int dvfsrc_en)
+{
+}
+#endif /* CONFIG_MTK_TINYSYS_SSPM_SUPPORT */
+
 static int mt6765_legacy_spm_init(struct mtk_dvfsrc *dvfsrc)
 {
 	int dvfsrc_en = 0;
@@ -1610,6 +1753,8 @@ static int mt6765_legacy_spm_init(struct mtk_dvfsrc *dvfsrc)
 		dvfsrc_en = 1 | (dvfsrc->flag << 1);
 	else
 		dev_info(dvfsrc->dev, "PTPOD eFuse blank, vcore DVFS off\n");
+
+	mt6765_sspm_qos_init(dvfsrc, dvfsrc_en & 1);
 
 	mtk_spmfw_init(dvfsrc_en, 1);
 
