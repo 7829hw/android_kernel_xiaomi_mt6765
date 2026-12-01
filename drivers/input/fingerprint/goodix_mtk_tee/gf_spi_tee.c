@@ -1020,12 +1020,10 @@ static int gf_open(struct inode *inode, struct file *filp)
 	}
 	mutex_unlock(&device_list_lock);
 
-
-	gf_get_gpio_dts_info(gf_dev);
-
-	gf_hw_power_enable(gf_dev, 1);
-
 	if (status == 0) {
+		gf_get_gpio_dts_info(gf_dev);
+		gf_hw_power_enable(gf_dev, 1);
+
 		filp->private_data = gf_dev;
 		nonseekable_open(inode, filp);
 		gf_debug(INFO_LOG, "%s, Success to open device. irq = %d\n", __func__, gf_dev->irq);
@@ -1248,6 +1246,8 @@ static int gf_probe(struct spi_device *spi)
 	//spi_setup(gf_dev->spi);
 #endif
 	gf_dev->irq = 0;
+	/* No power GPIO until the DT says otherwise; GPIO 0 is valid. */
+	gf_dev->pwr_gpio = -EINVAL;
 	//spi_set_drvdata(spi, gf_dev);
 
 	/* allocate buffer for SPI transfer */
