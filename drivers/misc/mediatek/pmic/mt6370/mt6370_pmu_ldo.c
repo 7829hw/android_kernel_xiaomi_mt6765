@@ -184,8 +184,18 @@ static inline struct regulator_dev *mt6370_ldo_regulator_register(
 		.dev = dev,
 		.init_data = init_data,
 		.driver_data = driver_data,
+		/*
+		 * Without the node, consumers can only find the LDO by its
+		 * regulator-name, and a "<name>-supply" phandle to it defers
+		 * forever.
+		 */
+		.of_node = of_get_child_by_name(dev->of_node, "mt6370_ldo"),
 	};
-	return regulator_register(desc, &config);
+	struct regulator_dev *rdev;
+
+	rdev = regulator_register(desc, &config);
+	of_node_put(config.of_node);
+	return rdev;
 }
 
 static inline int mt_parse_dt(struct device *dev,
