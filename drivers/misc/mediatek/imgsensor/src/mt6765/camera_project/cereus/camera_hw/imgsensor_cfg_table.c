@@ -135,5 +135,23 @@ struct IMGSENSOR_HW_POWER_SEQ sensor_power_sequence[] = {
 		},
 	},
 #endif
+#if defined(CEREUS_S5K5E8YXAUX_MIPI_RAW)
+	/*
+	 * The depth sensor is reset through its PDN pin. AVDD and DVDD are
+	 * the cam2_vcama/cam2_vcamd load switches, which any level above
+	 * Vol_Low turns on.
+	 */
+	{
+		SENSOR_DRVNAME_CEREUS_S5K5E8YXAUX_MIPI_RAW,
+		{
+			{SensorMCLK, Vol_High, 0},
+			{DOVDD, Vol_1800, 0},
+			{AVDD, Vol_2800, 0},
+			{DVDD, Vol_1200, 0},
+			{PDN, Vol_Low, 1},
+			{PDN, Vol_High, 0},
+		},
+	},
+#endif
 	{NULL},
 };
