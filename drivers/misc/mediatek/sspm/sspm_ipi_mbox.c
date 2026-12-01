@@ -365,7 +365,12 @@ int sspm_ipi_recv_wait(int mid)
 		return IPI_SERVICE_NOT_AVAILABLE;
 
 	pin = &(recv_pintable[mid]);
-	wait_for_completion(&sema_ipi_task[mid]);
+	/*
+	 * Receive threads park here until the SSPM sends something, which is
+	 * almost never: sleep uninterruptibly as before, but in TASK_IDLE so
+	 * the wait does not count toward the load average.
+	 */
+	wait_for_completion_state(&sema_ipi_task[mid], TASK_IDLE);
 
 	/* if the pin is waiting async data, eliminate multiple completions */
 	if (pin->act->lock)
