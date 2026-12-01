@@ -5345,8 +5345,9 @@ EXPORT_SYMBOL(cmdq_pkt_stop);
 
 s32 cmdq_helper_mbox_register(struct device *dev)
 {
-	u32 i;
+	u32 i, nr_chans;
 	s32 chan_id;
+	int count;
 	struct cmdq_client *clt;
 #if defined(CONFIG_MTK_MT6382_BDG)
 	struct device_node *node;
@@ -5367,8 +5368,18 @@ s32 cmdq_helper_mbox_register(struct device *dev)
 	CMDQ_LOG("sec thread index %u to %u\n", sec_thread[0], sec_thread[1]);
 #endif
 
+	/*
+	 * Only ask for the channels the "mboxes" property lists: requesting
+	 * one past its end is how this loop used to find the end, and the
+	 * mailbox core reports that with an error and a stack dump.
+	 */
+	count = of_count_phandle_with_args(dev->of_node, "mboxes",
+		"#mbox-cells");
+	nr_chans = count > 0 ? min_t(u32, count, CMDQ_MAX_THREAD_COUNT) :
+		CMDQ_MAX_THREAD_COUNT;
+
 	/* for display we start from thread 0 */
-	for (i = 0; i < CMDQ_MAX_THREAD_COUNT; i++) {
+	for (i = 0; i < nr_chans; i++) {
 		clt = cmdq_mbox_create(dev, i);
 		if (!clt || IS_ERR(clt)) {
 			CMDQ_LOG("register mbox stop:0x%p idx:%u\n", clt, i);
