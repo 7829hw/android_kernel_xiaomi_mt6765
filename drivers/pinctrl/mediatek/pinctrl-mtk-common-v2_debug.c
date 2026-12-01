@@ -388,38 +388,30 @@ no_bias_combo_out:
 
 static DEVICE_ATTR(mt_gpio, 0444, mtk_gpio_show_pin, mtk_gpio_store_pin);
 
+static int mtk_gpio_match_paris(struct gpio_chip *chip, void *data)
+{
+	return !strncmp(pinctrl_paris_modname, chip->label,
+			strlen(pinctrl_paris_modname));
+}
+
 static int mtk_gpio_create_attr(void)
 {
-	struct mtk_pinctrl *hw = NULL;
-	struct gpio_desc *gdesc;
-	unsigned int pin = ARCH_NR_GPIOS - 1;
-	int err = 0;
+	struct mtk_pinctrl *hw;
+	struct gpio_chip *chip;
 
-	do {
-		gdesc = gpio_to_desc(pin);
-		if (!gdesc)
-			break;
-		if (!strncmp(pinctrl_paris_modname,
-				gdesc->gdev->chip->label,
-				strlen(pinctrl_paris_modname))) {
-			hw = gpiochip_get_data(gdesc->gdev->chip);
-			if (!hw || !hw->soc || !hw->dev) {
-				pr_notice("invalid gpio chip\n");
-				return -EINVAL;
-			}
+	chip = gpiochip_find(NULL, mtk_gpio_match_paris);
+	if (!chip)
+		return 0;
 
-			err = device_create_file(hw->dev, &dev_attr_mt_gpio);
-			if (err) {
-				pr_notice("[pinctrl]error create mtk_gpio\n");
-				break;
-			}
-		}
+	hw = gpiochip_get_data(chip);
+	if (!hw || !hw->soc || !hw->dev) {
+		pr_notice("invalid gpio chip\n");
+		return -EINVAL;
+	}
 
-		pin = (pin + 1) - gdesc->gdev->chip->base;
-	} while (pin > 0);
-
-	return err;
+	return device_create_file(hw->dev, &dev_attr_mt_gpio);
 }
+
 static int __init pinctrl_mtk_debug_v2_init(void)
 {
 	return mtk_gpio_create_attr();
