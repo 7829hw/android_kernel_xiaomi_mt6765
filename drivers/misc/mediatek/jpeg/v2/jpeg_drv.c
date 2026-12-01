@@ -18,6 +18,7 @@
 #include <linux/device.h>
 #include <linux/fs.h>
 #include <linux/interrupt.h>
+#include <linux/irq.h>
 #include <linux/wait.h>
 #include <linux/spinlock.h>
 #include <linux/param.h>
@@ -2394,6 +2395,14 @@ static int jpeg_probe(struct platform_device *pdev)
 
 	/* mt6575_irq_unmask(MT6575_JPEG_CODEC_IRQ_ID); */
 	JPEG_MSG("request JPEG Encoder IRQ\n");
+	/*
+	 * jpeg_drv_enc_power_on()/_off() enable/disable this IRQ
+	 * (ALPS05183856), so it must stay disabled until the first
+	 * JPEG_ENC_IOCTL_INIT. Without IRQ_NOAUTOEN request_irq() leaves it
+	 * enabled (depth 0) and the first power_on() hits
+	 * "Unbalanced enable for IRQ".
+	 */
+	irq_set_status_flags(gJpegqDev.encIrqId, IRQ_NOAUTOEN);
 	if (request_irq(gJpegqDev.encIrqId,
 		 jpeg_drv_enc_isr, IRQF_TRIGGER_LOW,
 		 "jpeg_enc_driver", NULL))
