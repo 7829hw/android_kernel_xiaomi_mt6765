@@ -560,10 +560,13 @@ static void gf_netlink_recv(struct sk_buff *__skb)
 		return;
 	}
 
-	/* presume there is 5byte payload at leaset */
-	if (skb->len >= NLMSG_SPACE(0)) {
-		nlh = nlmsg_hdr(skb);
-		memcpy(str, NLMSG_DATA(nlh), sizeof(str));
+	nlh = nlmsg_hdr(skb);
+	if (skb->len >= NLMSG_HDRLEN && nlh->nlmsg_len >= NLMSG_HDRLEN &&
+	    nlh->nlmsg_len <= skb->len) {
+		size_t len = min_t(size_t, nlmsg_len(nlh), sizeof(str) - 1);
+
+		memcpy(str, nlmsg_data(nlh), len);
+		str[len] = '\0';
 		pid = nlh->nlmsg_pid;
 		gf_debug(INFO_LOG, "[%s] : pid: %d, msg: %s\n", __func__, pid, str);
 
