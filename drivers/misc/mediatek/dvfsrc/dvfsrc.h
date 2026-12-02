@@ -39,6 +39,7 @@ struct mtk_dvfsrc_up {
 	struct device *dev;
 	int opp_type;
 	int fw_type;
+	bool legacy_fw;
 	struct dvfsrc_opp_desc *opp_desc;
 	const struct dvfsrc_up_data *dvd;
 };
