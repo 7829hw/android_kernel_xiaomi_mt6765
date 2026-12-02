@@ -58,7 +58,7 @@ void memcpy_to_sspm(void __iomem *trg, const void *src, int size)
 	len = (size + 3) >> 2;
 
 	for (i = 0; i < len; i++)
-		*t++ = *s++;
+		writel_relaxed(*s++, t++);
 }
 EXPORT_SYMBOL_GPL(memcpy_to_sspm);
 
@@ -71,7 +71,7 @@ void memcpy_from_sspm(void *trg, const void __iomem *src, int size)
 	len = (size + 3) >> 2;
 
 	for (i = 0; i < len; i++)
-		*t++ = *s++;
+		*t++ = readl_relaxed(s++);
 }
 EXPORT_SYMBOL_GPL(memcpy_from_sspm);
 
