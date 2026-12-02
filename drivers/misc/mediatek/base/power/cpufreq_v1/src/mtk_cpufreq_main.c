@@ -739,10 +739,8 @@ target_khz, target_volt, num_online_cpus(), cur_khz);
 
 	freqs.old = cur_khz;
 	freqs.new = target_khz_orig;
-	if (policy) {
-		freqs.policy->cpu = policy->cpu;
+	if (policy)
 		cpufreq_freq_transition_begin(policy, &freqs);
-	}
 
 	aee_record_cpu_dvfs_step(3);
 

@@ -509,10 +509,8 @@ static int _cpufreq_set_locked(struct cpufreq_policy *policy,
 #ifdef CONFIG_CPU_FREQ
 	freqs.old = cur_khz;
 	freqs.new = target_khz_orig;
-	if (policy) {
-		freqs.policy->cpu = policy->cpu;
+	if (policy)
 		cpufreq_freq_transition_begin(policy, &freqs);
-	}
 #endif
 	aee_record_cpu_dvfs_step(3);
 
