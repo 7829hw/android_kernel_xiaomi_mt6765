@@ -257,10 +257,24 @@ static int mtk_dvfsrc_up_probe(struct platform_device *pdev)
 
 	if (!ares.a0)
 		dvfsrc->opp_type = ares.a1;
-	else {
+	else if ((int)ares.a0 == SMCCC_RET_NOT_SUPPORTED &&
+		 dvfsrc->dvd->num_opp_desc == 1) {
+		/*
+		 * Trusted firmware that predates MTK_SIP_VCOREFS_CONTROL.
+		 * The parent mtk-dvfsrc driver has already started vcore
+		 * DVFS and the SSPM QoS block through the legacy SPM
+		 * interface, and there is only one OPP table to pick, so
+		 * skip the SMC set-up and just register the handlers.
+		 */
+		dev_info(dev, "no VCOREFS SiP service, legacy firmware\n");
+		dvfsrc->legacy_fw = true;
+	} else {
 		dev_info(dev, "get opp type fails\n");
 		return ares.a0;
 	}
+
+	if (dvfsrc->legacy_fw)
+		goto skip_smc;
 
 	arm_smccc_smc(MTK_SIP_VCOREFS_CONTROL, MTK_SIP_VCOREFS_GET_FW_TYPE,
 		0, 0, 0, 0, 0, 0,
@@ -282,18 +296,19 @@ static int mtk_dvfsrc_up_probe(struct platform_device *pdev)
 		return ares.a0;
 	}
 
-	if (dvfsrc->opp_type > dvfsrc->dvd->num_opp_desc)
+skip_smc:
+	if (dvfsrc->opp_type >= dvfsrc->dvd->num_opp_desc)
 		return -EINVAL;
 
 	dvfsrc->opp_desc = &dvfsrc->dvd->opps_desc[dvfsrc->opp_type];
 
-	if (dvfsrc->dvd->setup_opp_table)
+	if (dvfsrc->dvd->setup_opp_table && !dvfsrc->legacy_fw)
 		dvfsrc->dvd->setup_opp_table(dvfsrc);
 
-	if (dvfsrc->dvd->qos)
+	if (dvfsrc->dvd->qos && !dvfsrc->legacy_fw)
 		dvfsrc->dvd->qos->qos_dvfsrc_init(dvfsrc);
 
-	if (dvfsrc->dvd->fb_act_enable) {
+	if (dvfsrc->dvd->fb_act_enable && !dvfsrc->legacy_fw) {
 		if (fb_register_client(&dvfsrc_fb_notifier))
 			dev_info(dev, "unable to register fb\n");
 	}
@@ -303,9 +318,11 @@ static int mtk_dvfsrc_up_probe(struct platform_device *pdev)
 	register_dvfsrc_opp_handler(dvfsrc_query_info);
 	register_dvfsrc_cm_ddr_handler(dvfsrc_cm_ddr_request);
 #if defined(CONFIG_MACH_MT6761) || defined(CONFIG_MACH_MT6765)
-	mtk_pm_qos_add_request(&gps_ddr_req,
-		MTK_PM_QOS_DDR_OPP, DDR_OPP_UNREQ);
-	register_dvfsrc_hopping_handler(dvfsrc_enable_dvfs_gps_hopping);
+	if (!dvfsrc->legacy_fw) {
+		mtk_pm_qos_add_request(&gps_ddr_req,
+			MTK_PM_QOS_DDR_OPP, DDR_OPP_UNREQ);
+		register_dvfsrc_hopping_handler(dvfsrc_enable_dvfs_gps_hopping);
+	}
 #endif
 	platform_set_drvdata(pdev, dvfsrc);
 	dvfsrc_up_register_sysfs(dev);
