@@ -357,7 +357,9 @@ static bool build_perf_domains(const struct cpumask *cpu_map)
 			pr_info("rd %*pbl: CPUs do not have asymmetric capacities\n",
 					cpumask_pr_args(cpu_map));
 		}
+#ifndef CONFIG_MTK_SCHED_EXTENSION
 		goto free;
+#endif
 	}
 
 	for_each_cpu(i, cpu_map) {
@@ -401,6 +403,12 @@ static bool build_perf_domains(const struct cpumask *cpu_map)
 	}
 
 	perf_domain_debug(cpu_map, pd);
+
+#ifdef CONFIG_MTK_SCHED_EXTENSION
+	/* Initializing perf order domain. */
+	if (!pod_is_ready())
+		init_perf_order_domains(pd);
+#endif
 
 	/* Attach the new list of performance domains to the root domain. */
 	tmp = rd->pd;

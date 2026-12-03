@@ -1434,6 +1434,7 @@ struct sched_group {
 	unsigned int		group_weight;
 	struct sched_group_capacity *sgc;
 	int			asym_prefer_cpu;	/* CPU of highest priority in group */
+	unsigned int        idle_cpus;
 
 	/*
 	 * The CPUs this group covers.
@@ -2536,3 +2537,5 @@ unsigned long scale_irq_capacity(unsigned long util, unsigned long irq, unsigned
 #ifdef CONFIG_SMP
 extern struct static_key_false sched_energy_present;
 #endif
+
+#include "extension/eas_plus.h"
