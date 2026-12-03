@@ -7,4 +7,18 @@ config MTK_IMGSENSOR
 	  CUSTOM_KERNEL_MAIN_BACKUP_IMGSENSOR, CUSTOM_KERNEL_SUB_IMGSENSOR,
 	  and CUSTOM_KERNEL_SUB_BACKUP_IMGSENSOR
 
+config MTK_IMGSENSOR_P_HAL_ABI
+	bool "Sensor ABI of the Android P MT6765 camera HAL"
+	depends on MTK_IMGSENSOR
+	help
+	  The Android P camera HAL for MT6765, built for the 4.9 kernels,
+	  expects SET_PD_BLOCK_INFO_T to have crop entries for 10 sensor
+	  scenarios. This kernel has 20, so with that HAL
+	  SENSOR_FEATURE_GET_PDAF_INFO writes 80 bytes past the PD info
+	  buffer the HAL passes in.
+
+	  Say Y when the vendor camera HAL is the Android P MT6765 one.
+
+	  If unsure, say N.
+
 source "drivers/misc/mediatek/imgsensor/src/Kconfig"
