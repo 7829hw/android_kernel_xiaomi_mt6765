@@ -531,6 +531,10 @@ void swCtrlCmdCategory0(struct ADAPTER *prAdapter,
 					wlanoidSetPacketFilter(
 						prAdapter, &rSetRxPacketFilter,
 						FALSE, NULL, 0);
+
+				/* A multicast lock came or went in suspend */
+				if (prAdapter->prGlueInfo->fgIsInSuspendMode)
+					wlanQueueMulticastListUpdate();
 			}
 			/* DBGLOG(SW4, INFO,("SWCTRL_RX_FILTER:
 			 * g_u4RXFilter %x ucOpt0 %x ucOpt1 %x fgUpdate %x
@@ -1181,6 +1185,16 @@ void swCtrlSwCr(struct ADAPTER *prAdapter, uint8_t ucRead,
 	} else {
 		*pu4Data = g_au4SwCr[ucOffset];
 	}
+}
+
+/*
+ * Android adds the IPv4 multicast rule (RXFILTER-ADD 2) while some app holds
+ * a Wi-Fi multicast lock and removes it when the last lock is released.
+ */
+u_int8_t swCrRxFilterMcV4Allowed(void)
+{
+	return (g_u4RXFilter & RX_FILTER_START) &&
+	       (g_u4RXFilter & RX_FILTER_IPV4);
 }
 
 void swCrReadWriteCmd(struct ADAPTER *prAdapter,

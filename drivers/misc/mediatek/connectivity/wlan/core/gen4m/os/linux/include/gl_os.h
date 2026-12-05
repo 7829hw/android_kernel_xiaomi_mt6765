@@ -1421,6 +1421,8 @@ uint32_t wlanSetDriverDbgLevel(IN uint32_t u4DbgIdx,
 uint32_t wlanGetDriverDbgLevel(IN uint32_t u4DbgIdx,
 			       OUT uint32_t *pu4DbgMask);
 
+void wlanQueueMulticastListUpdate(void);
+
 void wlanSetSuspendMode(struct GLUE_INFO *prGlueInfo,
 			u_int8_t fgEnable);
 

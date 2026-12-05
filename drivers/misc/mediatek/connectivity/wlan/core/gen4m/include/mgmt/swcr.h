@@ -221,6 +221,7 @@ enum ENUM_SWCR_DBG_ALL {
 
 void swCrReadWriteCmd(struct ADAPTER *prAdapter,
 		      uint8_t ucRead, uint16_t u2Addr, uint32_t *pu4Data);
+u_int8_t swCrRxFilterMcV4Allowed(void);
 
 /* Debug Support */
 void swCrFrameCheckEnable(struct ADAPTER *prAdapter,

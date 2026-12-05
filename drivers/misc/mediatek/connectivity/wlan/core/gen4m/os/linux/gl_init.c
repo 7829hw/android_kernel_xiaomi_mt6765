@@ -1838,6 +1838,74 @@ static void wlanSetMulticastList(struct net_device *prDev)
 	queue_delayed_work(system_power_efficient_wq, &workq, 0);
 }
 
+/* Reprogram the multicast list, e.g. after the multicast lock changed */
+void wlanQueueMulticastListUpdate(void)
+{
+	if (gPrDev)
+		queue_delayed_work(system_power_efficient_wq, &workq, 0);
+}
+
+#if !CFG_SUPPORT_DROP_ALL_MC_PACKET
+/*
+ * In suspend the firmware passes only the multicast addresses on its list.
+ * Normally that is just the IPv6 all-nodes address, for router
+ * advertisements. While an app holds a Wi-Fi multicast lock, keep the
+ * addresses the interface has joined as well, as Android expects: the mDNS
+ * responder that advertises wireless debugging, for one, must keep seeing
+ * queries, or hosts lose the phone a couple of minutes after the screen
+ * goes off and only find it again once it announces itself anew.
+ */
+static void wlanSetSuspendMulticastList(struct GLUE_INFO *prGlueInfo,
+					struct net_device *prDev)
+{
+	static const uint8_t aucAllNodes[ETH_ALEN] = {
+		0x33, 0x33, 0, 0, 0, 1
+	};
+	struct netdev_hw_addr *ha;
+	uint8_t *prMCAddrList;
+	uint8_t ucBssIndex;
+	uint32_t u4SetInfoLen;
+	uint32_t i = 0;
+
+	ucBssIndex = wlanGetBssIdx(prDev);
+	if (!IS_BSS_INDEX_VALID(ucBssIndex))
+		return;
+
+	prMCAddrList = kalMemAlloc(MAX_NUM_GROUP_ADDR * ETH_ALEN,
+				   VIR_MEM_TYPE);
+	if (!prMCAddrList) {
+		DBGLOG(INIT, WARN, "prMCAddrList memory alloc fail!\n");
+		return;
+	}
+
+	kalMemCopy(prMCAddrList, aucAllNodes, ETH_ALEN);
+	i++;
+
+	if (swCrRxFilterMcV4Allowed()) {
+		/* Avoid race condition with kernel net subsystem */
+		netif_addr_lock_bh(prDev);
+		netdev_for_each_mc_addr(ha, prDev) {
+			if (i >= MAX_NUM_GROUP_ADDR)
+				break;
+			if (!kalMemCmp(ha->addr, aucAllNodes, ETH_ALEN))
+				continue;
+			kalMemCopy(prMCAddrList + i * ETH_ALEN,
+				   ha->addr, ETH_ALEN);
+			i++;
+		}
+		netif_addr_unlock_bh(prDev);
+	}
+
+	DBGLOG(INIT, INFO, "suspend multicast list: %u entries\n", i);
+
+	kalIoctlByBssIdx(prGlueInfo, wlanoidSetMulticastList, prMCAddrList,
+			 i * ETH_ALEN, FALSE, FALSE, TRUE, &u4SetInfoLen,
+			 ucBssIndex);
+
+	kalMemFree(prMCAddrList, VIR_MEM_TYPE, MAX_NUM_GROUP_ADDR * ETH_ALEN);
+}
+#endif
+
 /* FIXME: Since we cannot sleep in the wlanSetMulticastList, we arrange
  * another workqueue for sleeping. We don't want to block
  * main_thread, so we can't let tx_thread to do this
@@ -1908,6 +1976,13 @@ static void wlanSetMulticastListWorkQueue(
 		     &u4SetInfoLen) != WLAN_STATUS_SUCCESS) {
 		return;
 	}
+
+#if !CFG_SUPPORT_DROP_ALL_MC_PACKET
+	if (prGlueInfo->fgIsInSuspendMode) {
+		wlanSetSuspendMulticastList(prGlueInfo, prDev);
+		return;
+	}
+#endif
 
 	if (u4PacketFilter & PARAM_PACKET_FILTER_MULTICAST) {
 		/* Prepare multicast address list */
@@ -3673,12 +3748,7 @@ void wlanSetSuspendMode(struct GLUE_INFO *prGlueInfo,
 
 #if !CFG_SUPPORT_DROP_ALL_MC_PACKET
 		if (fgEnable) {
-			/* Prepare IPv6 RA packet when suspend */
-			uint8_t MC_address[ETH_ALEN] = {0x33, 0x33, 0, 0, 0, 1};
-
-			kalIoctl(prGlueInfo,
-				wlanoidSetMulticastList, MC_address, ETH_ALEN,
-				FALSE, FALSE, TRUE, &u4SetInfoLen);
+			wlanSetSuspendMulticastList(prGlueInfo, prDev);
 		} else if (u4PacketFilter & PARAM_PACKET_FILTER_MULTICAST) {
 			/* Prepare multicast address list when resume */
 			struct netdev_hw_addr *ha;
