@@ -110,6 +110,7 @@
 
 #define RTC_PDN1		0x002c
 #define RTC_PDN1_PWRON_TIME     BIT(7)
+#define RTC_PDN1_FAST_BOOT      BIT(13)
 
 #define RTC_PDN2		0x002e
 #define RTC_PDN2_PWRON_ALARM	BIT(4)
@@ -237,6 +238,7 @@ struct mt6397_rtc {
 #ifdef CONFIG_PM
 	struct notifier_block pm_nb;
 #endif
+	struct notifier_block reboot_nb;
 };
 
 struct tag_bootmode {
@@ -492,6 +494,31 @@ static void rtc_mark_kpoc(struct mt6397_rtc *rtc)
 	regmap_field_write(rtc->spare[SPARE_KPOC], 1);
 	mtk_rtc_write_trigger(rtc);
 	mutex_unlock(&rtc->lock);
+}
+
+/*
+ * The bootloader enters fastboot when this bit is set. It does not look at
+ * the reboot mode that syscon-reboot-mode leaves in the watchdog.
+ */
+static int mtk_rtc_reboot_notify(struct notifier_block *nb,
+				 unsigned long action, void *cmd)
+{
+	struct mt6397_rtc *rtc = container_of(nb, struct mt6397_rtc, reboot_nb);
+	int ret;
+
+	if (action != SYS_RESTART || !cmd || strcmp(cmd, "bootloader"))
+		return NOTIFY_DONE;
+
+	mutex_lock(&rtc->lock);
+	ret = regmap_update_bits(rtc->regmap, rtc->addr_base + RTC_PDN1,
+				 RTC_PDN1_FAST_BOOT, RTC_PDN1_FAST_BOOT);
+	if (!ret)
+		ret = mtk_rtc_write_trigger(rtc);
+	mutex_unlock(&rtc->lock);
+	if (ret)
+		dev_err(rtc->dev, "failed to mark fastboot: %d\n", ret);
+
+	return NOTIFY_DONE;
 }
 
 static void mtk_rtc_work_queue(struct work_struct *work)
@@ -1723,6 +1750,12 @@ static int mtk_rtc_probe(struct platform_device *pdev)
 		rtc_lpsd_restore_al_mask(&pdev->dev);
 
 	mtk_rtc_set_lp_irq(rtc);
+
+	rtc->reboot_nb.notifier_call = mtk_rtc_reboot_notify;
+	ret = devm_register_reboot_notifier(&pdev->dev, &rtc->reboot_nb);
+	if (ret)
+		dev_err(&pdev->dev, "register reboot notifier failed: %d\n",
+			ret);
 
 	mtk_rtc_dir = debugfs_create_dir("mtk_rtc", NULL);
 	if (!mtk_rtc_dir) {
